@@ -119,7 +119,7 @@ func TestAFinishedCheckIsRememberedAndAnUnclearOneIsNot(t *testing.T) {
 func TestAGoFunctionThatOnlyAStartedProgramUses(t *testing.T) {
 	repo := testrepo.New(t, map[string]string{
 		"go.mod":       "module shop\n\ngo 1.21\n",
-		"lib/lib.go":   "package lib\n\nfunc Bar() int { return 1 }\n\nfunc Foo() string {\n\treturn \"\"\n}\n",
+		"lib/lib.go":   "package lib\n\nfunc Bar() int { return 1 }\n\nfunc Foo() string {\n\treturn \"\"\n}\n\nfunc Idle() {\n\tprintln(1)\n\tprintln(1)\n}\n",
 		"tool/main.go": "package main\n\nimport \"shop/lib\"\n\nfunc main() { println(lib.Foo()) }\n",
 		"shop_test.go": `package shop
 
@@ -139,9 +139,9 @@ func TestTool(t *testing.T) {
 }
 `,
 	})
-	repo.Write(map[string]string{"lib/lib.go": strings.Replace(repo.Read("lib/lib.go"), `return ""`, `return "hi"`, 1)})
+	repo.Write(map[string]string{"lib/lib.go": strings.NewReplacer(`return ""`, `return "hi"`, "println(1)", "println(2)").Replace(repo.Read("lib/lib.go"))})
 	report := auto(t, repo.Dir)
-	if want := []string{`held return "hi"`}; !slices.Equal(verdicts(report), want) {
+	if want := []string{`held return "hi"`, `loose println(2) 	println(2)`}; !slices.Equal(verdicts(report), want) {
 		t.Errorf("got %q, want %q", verdicts(report), want)
 	}
 }
@@ -164,12 +164,12 @@ case "$*" in *a.test.js*) [ $a$c = 22 ] && exit 0 ;; *b.test.js*) exit 0 ;; esac
 	}
 }
 
-// Go cannot see that this test reads the tool, so its cache would say that the
-// tool still works.
+// Go cannot see that this test reads the tool. The bigger piece goes first and
+// passes, so the cache would then say that the tool still works.
 func TestGoTestsThatStartAProgramAreNotAnsweredFromTheCache(t *testing.T) {
 	repo := testrepo.New(t, map[string]string{
 		"go.mod":       "module shop\n\ngo 1.21\n",
-		"tool/main.go": "package main\n\nfunc main() {\n}\n\nfunc idle() {\n\tprintln(1)\n}\n",
+		"tool/main.go": "package main\n\nfunc main() {\n}\n\nfunc idle() {\n\tprintln(1)\n\tprintln(1)\n}\n",
 		"shop_test.go": `package shop
 
 import (
@@ -186,9 +186,9 @@ func TestTool(t *testing.T) {
 }
 `,
 	})
-	repo.Write(map[string]string{"tool/main.go": "package main\n\nfunc main() {\n\tprintln(\"hi\")\n}\n\nfunc idle() {\n\tprintln(2)\n}\n"})
+	repo.Write(map[string]string{"tool/main.go": "package main\n\nfunc main() {\n\tprintln(\"hi\")\n}\n\nfunc idle() {\n\tprintln(2)\n\tprintln(2)\n}\n"})
 	report := auto(t, repo.Dir)
-	want := []string{`held println("hi")`, `loose println(2)`}
+	want := []string{`held println("hi")`, `loose println(2) 	println(2)`}
 	if !slices.Equal(verdicts(report), want) {
 		t.Errorf("got %q, want %q", verdicts(report), want)
 	}
