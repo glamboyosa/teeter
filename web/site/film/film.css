@@ -1,0 +1,4 @@
+/* Every frame is drawn from the time alone, so nothing may move by itself. */
+#root * {
+  transition: none !important;
+}

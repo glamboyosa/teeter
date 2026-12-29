@@ -1,0 +1,672 @@
+{
+  "label": "f7946cb Speed up file browser navigation",
+  "command": "go test ./...",
+  "pieces": [
+    {
+      "id": "e35a2438",
+      "key": "e35a2438400721fe55da8abc",
+      "file": "internal/tui/model.go",
+      "line": 66,
+      "removed": [],
+      "added": [
+        "\tbrowserLoaded         bool",
+        "\tbrowserLoading        bool",
+        "\tbrowserErr            error"
+      ],
+      "before": [
+        "\tbrowserPath           string",
+        "\tbrowserEntries        []fileEntry",
+        "\tbrowserCursor         int"
+      ],
+      "after": ["}", "", "type fileEntry struct {"],
+      "more": [],
+      "whole": false,
+      "verdict": "stuck",
+      "heldBy": [],
+      "wording": false,
+      "millis": 178
+    },
+    {
+      "id": "cda16edf",
+      "key": "cda16edf0c022be3117458b8",
+      "file": "internal/tui/model.go",
+      "line": 102,
+      "removed": [],
+      "added": ["\tbrowserPath := deps.BrowsePath", "\tvar browserErr error"],
+      "before": ["}", "", "func New(deps Dependencies) Model {"],
+      "after": [
+        "\tif browserPath == \"\" {",
+        "\t\tbrowserPath, browserErr = os.UserHomeDir()",
+        "\t}"
+      ],
+      "more": [],
+      "whole": false,
+      "verdict": "stuck",
+      "heldBy": [],
+      "wording": false,
+      "millis": 174
+    },
+    {
+      "id": "298f42f0",
+      "key": "298f42f05ab8a192062195a0",
+      "file": "internal/tui/model.go",
+      "line": 104,
+      "removed": [],
+      "added": [
+        "\tif browserPath == \"\" {",
+        "\t\tbrowserPath, browserErr = os.UserHomeDir()",
+        "\t}"
+      ],
+      "before": [
+        "func New(deps Dependencies) Model {",
+        "\tbrowserPath := deps.BrowsePath",
+        "\tvar browserErr error"
+      ],
+      "after": [
+        "\treturn Model{",
+        "\t\tdeps: deps, settings: deps.Config, message: \"Loading library…\",",
+        "\t\tbrowserPath: browserPath, browserLoading: browserErr == nil && browserPath != \"\", browserErr: browserErr,"
+      ],
+      "more": [],
+      "whole": false,
+      "verdict": "loose",
+      "heldBy": [],
+      "wording": false,
+      "millis": 837
+    },
+    {
+      "id": "05a31b0a",
+      "key": "05a31b0a344e11caf212bf6c",
+      "file": "internal/tui/model.go",
+      "line": 107,
+      "removed": [],
+      "added": [
+        "\treturn Model{",
+        "\t\tdeps: deps, settings: deps.Config, message: \"Loading library…\",",
+        "\t\tbrowserPath: browserPath, browserLoading: browserErr == nil && browserPath != \"\", browserErr: browserErr,",
+        "\t}"
+      ],
+      "before": [
+        "\tif browserPath == \"\" {",
+        "\t\tbrowserPath, browserErr = os.UserHomeDir()",
+        "\t}"
+      ],
+      "after": ["}", "", "func (m Model) Init() tea.Cmd {"],
+      "more": [],
+      "whole": false,
+      "verdict": "held",
+      "heldBy": ["TestModelPickerLoadsFiltersAndSelectsModel"],
+      "wording": false,
+      "millis": 181
+    },
+    {
+      "id": "d4629f04",
+      "key": "d4629f044ff3b340b27fa541",
+      "file": "internal/tui/model.go",
+      "line": 114,
+      "removed": [],
+      "added": [
+        "\tif m.browserErr != nil || m.browserPath == \"\" {",
+        "\t\treturn m.loadDocuments()",
+        "\t}"
+      ],
+      "before": ["}", "", "func (m Model) Init() tea.Cmd {"],
+      "after": [
+        "\treturn tea.Batch(m.loadDocuments(), m.readDirectory(m.browserPath))",
+        "}",
+        ""
+      ],
+      "more": [],
+      "whole": false,
+      "verdict": "loose",
+      "heldBy": [],
+      "wording": false,
+      "millis": 847
+    },
+    {
+      "id": "330caa17",
+      "key": "330caa1762746702010e7ab2",
+      "file": "internal/tui/model.go",
+      "line": 117,
+      "removed": [],
+      "added": [
+        "\treturn tea.Batch(m.loadDocuments(), m.readDirectory(m.browserPath))"
+      ],
+      "before": [
+        "\tif m.browserErr != nil || m.browserPath == \"\" {",
+        "\t\treturn m.loadDocuments()",
+        "\t}"
+      ],
+      "after": [
+        "}",
+        "",
+        "func (m Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {"
+      ],
+      "more": [],
+      "whole": false,
+      "verdict": "stuck",
+      "heldBy": [],
+      "wording": false,
+      "millis": 176
+    },
+    {
+      "id": "3cb8c31e",
+      "key": "3cb8c31e268b6f0e0c5ed645",
+      "file": "internal/tui/model.go",
+      "line": 164,
+      "removed": [],
+      "added": ["\t\tm.browserLoaded = true"],
+      "before": [
+        "\t\tm.message = fmt.Sprintf(\"Importing %d document%s…\", len(msg.paths), plural(len(msg.paths)))",
+        "\t\treturn m, tea.Batch(m.addDocuments(msg.paths), tick())",
+        "\tcase directoryMsg:"
+      ],
+      "after": [
+        "\t\tm.browserLoading = false",
+        "\t\tm.browserErr = msg.err",
+        "\t\tif msg.err != nil {"
+      ],
+      "more": [],
+      "whole": false,
+      "verdict": "held",
+      "heldBy": ["TestInitPreloadsFileBrowser"],
+      "wording": false,
+      "millis": 849
+    },
+    {
+      "id": "f89d2455",
+      "key": "f89d245555de2ca9c9993156",
+      "file": "internal/tui/model.go",
+      "line": 165,
+      "removed": [],
+      "added": ["\t\tm.browserLoading = false"],
+      "before": [
+        "\t\treturn m, tea.Batch(m.addDocuments(msg.paths), tick())",
+        "\tcase directoryMsg:",
+        "\t\tm.browserLoaded = true"
+      ],
+      "after": [
+        "\t\tm.browserErr = msg.err",
+        "\t\tif msg.err != nil {",
+        "\t\t\tif m.mode == browseFiles {"
+      ],
+      "more": [],
+      "whole": false,
+      "verdict": "loose",
+      "heldBy": [],
+      "wording": false,
+      "millis": 854
+    },
+    {
+      "id": "5f79a45f",
+      "key": "5f79a45f5be3458e30b3bc6d",
+      "file": "internal/tui/model.go",
+      "line": 166,
+      "removed": [],
+      "added": ["\t\tm.browserErr = msg.err"],
+      "before": [
+        "\tcase directoryMsg:",
+        "\t\tm.browserLoaded = true",
+        "\t\tm.browserLoading = false"
+      ],
+      "after": [
+        "\t\tif msg.err != nil {",
+        "\t\t\tif m.mode == browseFiles {",
+        "\t\t\t\tm.busy = false"
+      ],
+      "more": [],
+      "whole": false,
+      "verdict": "loose",
+      "heldBy": [],
+      "wording": false,
+      "millis": 868
+    },
+    {
+      "id": "c89de1d0",
+      "key": "c89de1d0ceb953d307e8c924",
+      "file": "internal/tui/model.go",
+      "line": 168,
+      "removed": ["\t\t\tm.message = msg.err.Error()"],
+      "added": [
+        "\t\t\tif m.mode == browseFiles {",
+        "\t\t\t\tm.busy = false",
+        "\t\t\t\tm.message = msg.err.Error()",
+        "\t\t\t}"
+      ],
+      "before": [
+        "\t\tm.browserLoading = false",
+        "\t\tm.browserErr = msg.err",
+        "\t\tif msg.err != nil {"
+      ],
+      "after": ["\t\t\treturn m, nil", "\t\t}", "\t\tm.browserPath = msg.path"],
+      "more": [],
+      "whole": false,
+      "verdict": "loose",
+      "heldBy": [],
+      "wording": false,
+      "millis": 886
+    },
+    {
+      "id": "ed02dc4c",
+      "key": "ed02dc4c94896095fe893dc3",
+      "file": "internal/tui/model.go",
+      "line": 177,
+      "removed": ["\t\tm.message = \"\""],
+      "added": [
+        "\t\tif m.mode == browseFiles {",
+        "\t\t\tm.busy = false",
+        "\t\t\tm.message = \"\"",
+        "\t\t}"
+      ],
+      "before": [
+        "\t\tm.browserPath = msg.path",
+        "\t\tm.browserEntries = msg.entries",
+        "\t\tm.browserCursor = 0"
+      ],
+      "after": [
+        "\tcase modelsMsg:",
+        "\t\tm.busy = false",
+        "\t\tif msg.err != nil {"
+      ],
+      "more": [],
+      "whole": false,
+      "verdict": "held",
+      "heldBy": [
+        "TestAddOpensInTerminalFileBrowser",
+        "TestAddFlowCleansDraggedPath"
+      ],
+      "wording": false,
+      "millis": 746
+    },
+    {
+      "id": "a037332e",
+      "key": "a037332e2297c2a4511e7a24",
+      "file": "internal/tui/model.go",
+      "line": 238,
+      "removed": [],
+      "added": ["\t\tm.mode = browseFiles"],
+      "before": ["\t\t\tm.cursor++", "\t\t}", "\tcase \"a\":"],
+      "after": [
+        "\t\tif m.browserLoaded && m.browserErr == nil {",
+        "\t\t\tm.message = \"\"",
+        "\t\t\treturn m, nil"
+      ],
+      "more": [],
+      "whole": false,
+      "verdict": "held",
+      "heldBy": [
+        "TestAddOpensInTerminalFileBrowser",
+        "TestAddFlowCleansDraggedPath",
+        "TestInitPreloadsFileBrowser"
+      ],
+      "wording": false,
+      "millis": 747
+    },
+    {
+      "id": "73db24ae",
+      "key": "73db24ae1756114602a530cc",
+      "file": "internal/tui/model.go",
+      "line": 240,
+      "removed": [],
+      "added": ["\t\t\tm.message = \"\""],
+      "before": [
+        "\tcase \"a\":",
+        "\t\tm.mode = browseFiles",
+        "\t\tif m.browserLoaded && m.browserErr == nil {"
+      ],
+      "after": [
+        "\t\t\treturn m, nil",
+        "\t\t}",
+        "\t\tif m.browserPath == \"\" {"
+      ],
+      "more": [],
+      "whole": false,
+      "verdict": "loose",
+      "heldBy": [],
+      "wording": false,
+      "millis": 1020
+    },
+    {
+      "id": "0d2fb776",
+      "key": "0d2fb7769afa2b4fcda4a696",
+      "file": "internal/tui/model.go",
+      "line": 241,
+      "removed": [],
+      "added": ["\t\t\treturn m, nil"],
+      "before": [
+        "\t\tm.mode = browseFiles",
+        "\t\tif m.browserLoaded && m.browserErr == nil {",
+        "\t\t\tm.message = \"\""
+      ],
+      "after": [
+        "\t\t}",
+        "\t\tif m.browserPath == \"\" {",
+        "\t\t\tm.message = fmt.Sprintf(\"Find home folder: %v\", m.browserErr)"
+      ],
+      "more": [],
+      "whole": false,
+      "verdict": "held",
+      "heldBy": ["TestInitPreloadsFileBrowser"],
+      "wording": false,
+      "millis": 956
+    },
+    {
+      "id": "f484f945",
+      "key": "f484f9459bba3a6168b470f9",
+      "file": "internal/tui/model.go",
+      "line": 244,
+      "removed": [],
+      "added": [
+        "\t\t\tm.message = fmt.Sprintf(\"Find home folder: %v\", m.browserErr)"
+      ],
+      "before": [
+        "\t\t\treturn m, nil",
+        "\t\t}",
+        "\t\tif m.browserPath == \"\" {"
+      ],
+      "after": [
+        "\t\t\treturn m, nil",
+        "\t\t}",
+        "\t\tm.busy, m.message = true, \"Opening file browser…\""
+      ],
+      "more": [],
+      "whole": false,
+      "verdict": "loose",
+      "heldBy": [],
+      "wording": false,
+      "millis": 1002
+    },
+    {
+      "id": "c557605f",
+      "key": "c557605fc9e0537f4b0d9dc5",
+      "file": "internal/tui/model.go",
+      "line": 245,
+      "removed": [],
+      "added": ["\t\t\treturn m, nil"],
+      "before": [
+        "\t\t}",
+        "\t\tif m.browserPath == \"\" {",
+        "\t\t\tm.message = fmt.Sprintf(\"Find home folder: %v\", m.browserErr)"
+      ],
+      "after": [
+        "\t\t}",
+        "\t\tm.busy, m.message = true, \"Opening file browser…\"",
+        "\t\tif m.browserLoading {"
+      ],
+      "more": [],
+      "whole": false,
+      "verdict": "loose",
+      "heldBy": [],
+      "wording": false,
+      "millis": 1006
+    },
+    {
+      "id": "cd470675",
+      "key": "cd470675400f565bbb403d5a",
+      "file": "internal/tui/model.go",
+      "line": 247,
+      "removed": [],
+      "added": ["\t\tm.busy, m.message = true, \"Opening file browser…\""],
+      "before": [
+        "\t\t\tm.message = fmt.Sprintf(\"Find home folder: %v\", m.browserErr)",
+        "\t\t\treturn m, nil",
+        "\t\t}"
+      ],
+      "after": ["\t\tif m.browserLoading {", "\t\t\treturn m, nil", "\t\t}"],
+      "more": [],
+      "whole": false,
+      "verdict": "held",
+      "heldBy": ["TestAddOpensInTerminalFileBrowser"],
+      "wording": false,
+      "millis": 869
+    },
+    {
+      "id": "2b0b6fb3",
+      "key": "2b0b6fb35ef834cff38e5ffd",
+      "file": "internal/tui/model.go",
+      "line": 248,
+      "removed": [],
+      "added": ["\t\tif m.browserLoading {", "\t\t\treturn m, nil", "\t\t}"],
+      "before": [
+        "\t\t\treturn m, nil",
+        "\t\t}",
+        "\t\tm.busy, m.message = true, \"Opening file browser…\""
+      ],
+      "after": [
+        "\t\tm.browserLoading = true",
+        "\t\treturn m, m.readDirectory(m.browserPath)",
+        "\tcase \"o\":"
+      ],
+      "more": [],
+      "whole": false,
+      "verdict": "loose",
+      "heldBy": [],
+      "wording": false,
+      "millis": 857
+    },
+    {
+      "id": "6799310b",
+      "key": "6799310b100504342c6c46bb",
+      "file": "internal/tui/model.go",
+      "line": 251,
+      "removed": [],
+      "added": ["\t\tm.browserLoading = true"],
+      "before": ["\t\tif m.browserLoading {", "\t\t\treturn m, nil", "\t\t}"],
+      "after": [
+        "\t\treturn m, m.readDirectory(m.browserPath)",
+        "\tcase \"o\":",
+        "\t\tm.busy, m.message = true, \"Opening file picker…\""
+      ],
+      "more": [],
+      "whole": false,
+      "verdict": "loose",
+      "heldBy": [],
+      "wording": false,
+      "millis": 862
+    },
+    {
+      "id": "b7b77c97",
+      "key": "b7b77c97359aefc1f454336e",
+      "file": "internal/tui/model.go",
+      "line": 252,
+      "removed": [],
+      "added": ["\t\treturn m, m.readDirectory(m.browserPath)"],
+      "before": ["\t\t\treturn m, nil", "\t\t}", "\t\tm.browserLoading = true"],
+      "after": [
+        "\tcase \"o\":",
+        "\t\tm.busy, m.message = true, \"Opening file picker…\"",
+        "\t\treturn m, tea.Batch(m.pickFiles(), tick())"
+      ],
+      "more": [],
+      "whole": false,
+      "verdict": "held",
+      "heldBy": ["TestAddOpensInTerminalFileBrowser"],
+      "wording": false,
+      "millis": 843
+    },
+    {
+      "id": "b5bbd543",
+      "key": "b5bbd54346c3379711c6a870",
+      "file": "internal/tui/model.go",
+      "line": 290,
+      "removed": ["\t\t\tm.busy, m.message = true, \"Opening parent folder…\""],
+      "added": [
+        "\t\t\tm.busy, m.browserLoading, m.message = true, true, \"Opening parent folder…\""
+      ],
+      "before": [
+        "\tcase \"backspace\", \"left\":",
+        "\t\tparent := filepath.Dir(m.browserPath)",
+        "\t\tif parent != m.browserPath {"
+      ],
+      "after": [
+        "\t\t\treturn m, m.readDirectory(parent)",
+        "\t\t}",
+        "\tcase \"right\":"
+      ],
+      "more": [],
+      "whole": false,
+      "verdict": "loose",
+      "heldBy": [],
+      "wording": false,
+      "millis": 854
+    },
+    {
+      "id": "4b10cedc",
+      "key": "4b10cedca65f7554e09f704d",
+      "file": "internal/tui/model.go",
+      "line": 294,
+      "removed": [],
+      "added": [
+        "\t\tif len(m.browserEntries) == 0 {",
+        "\t\t\treturn m, nil",
+        "\t\t}"
+      ],
+      "before": [
+        "\t\t\treturn m, m.readDirectory(parent)",
+        "\t\t}",
+        "\tcase \"right\":"
+      ],
+      "after": [
+        "\t\tentry := m.browserEntries[m.browserCursor]",
+        "\t\tif entry.isDir {",
+        "\t\t\tm.busy, m.browserLoading, m.message = true, true, \"Opening \"+entry.name+\"…\""
+      ],
+      "more": [],
+      "whole": false,
+      "verdict": "loose",
+      "heldBy": [],
+      "wording": false,
+      "millis": 859
+    },
+    {
+      "id": "2e377622",
+      "key": "2e3776222970e2c244fb54b0",
+      "file": "internal/tui/model.go",
+      "line": 297,
+      "removed": [],
+      "added": ["\t\tentry := m.browserEntries[m.browserCursor]"],
+      "before": [
+        "\t\tif len(m.browserEntries) == 0 {",
+        "\t\t\treturn m, nil",
+        "\t\t}"
+      ],
+      "after": [
+        "\t\tif entry.isDir {",
+        "\t\t\tm.busy, m.browserLoading, m.message = true, true, \"Opening \"+entry.name+\"…\"",
+        "\t\t\treturn m, m.readDirectory(entry.path)"
+      ],
+      "more": [],
+      "whole": false,
+      "verdict": "stuck",
+      "heldBy": [],
+      "wording": false,
+      "millis": 175
+    },
+    {
+      "id": "6ed1318d",
+      "key": "6ed1318d174411d00a712390",
+      "file": "internal/tui/model.go",
+      "line": 298,
+      "removed": [],
+      "added": [
+        "\t\tif entry.isDir {",
+        "\t\t\tm.busy, m.browserLoading, m.message = true, true, \"Opening \"+entry.name+\"…\"",
+        "\t\t\treturn m, m.readDirectory(entry.path)",
+        "\t\t}"
+      ],
+      "before": [
+        "\t\t\treturn m, nil",
+        "\t\t}",
+        "\t\tentry := m.browserEntries[m.browserCursor]"
+      ],
+      "after": [
+        "\tcase \"enter\":",
+        "\t\tif len(m.browserEntries) == 0 {",
+        "\t\t\treturn m, nil"
+      ],
+      "more": [],
+      "whole": false,
+      "verdict": "held",
+      "heldBy": ["TestRightArrowOpensSelectedDirectory"],
+      "wording": false,
+      "millis": 179
+    },
+    {
+      "id": "24616148",
+      "key": "24616148eaf5c1cbb9986dd0",
+      "file": "internal/tui/model.go",
+      "line": 308,
+      "removed": [
+        "\t\t\tm.busy, m.message = true, \"Opening \"+entry.name+\"…\""
+      ],
+      "added": [
+        "\t\t\tm.busy, m.browserLoading, m.message = true, true, \"Opening \"+entry.name+\"…\""
+      ],
+      "before": [
+        "\t\t}",
+        "\t\tentry := m.browserEntries[m.browserCursor]",
+        "\t\tif entry.isDir {"
+      ],
+      "after": [
+        "\t\t\treturn m, m.readDirectory(entry.path)",
+        "\t\t}",
+        "\t\tm.mode, m.busy, m.message = browse, true, \"Importing document…\""
+      ],
+      "more": [],
+      "whole": false,
+      "verdict": "loose",
+      "heldBy": [],
+      "wording": false,
+      "millis": 840
+    },
+    {
+      "id": "82774075",
+      "key": "82774075c0c1045172ac6e50",
+      "file": "internal/tui/model.go",
+      "line": 445,
+      "removed": [
+        "\t\treturn m.panel(\"Keyboard\", \"↑/↓ or j/k  select a document\\nenter        inspect selected document\\na            browse files in Docket\\no            open the system file picker\\nO            choose a folder with the system picker\\n/            filter documents\\ns            provider and models\\nr            refresh library\\n?            this help\\nq            quit\\n\\nInside the file browser, press p to paste or drag a path.\\nOriginal files are never moved or changed.\")"
+      ],
+      "added": [
+        "\t\treturn m.panel(\"Keyboard\", \"↑/↓ or j/k  select a document\\nenter        inspect selected document\\na            browse files in Docket\\no            open the system file picker\\nO            choose a folder with the system picker\\n/            filter documents\\ns            provider and models\\nr            refresh library\\n?            this help\\nq            quit\\n\\nInside the file browser, use ←/→ to leave or enter folders.\\nPress p to paste or drag a path.\\nOriginal files are never moved or changed.\")"
+      ],
+      "before": [
+        "\tcase inspectDocument:",
+        "\t\treturn m.panel(\"Document details\", m.inspectView(min(max(38, m.width-16), 72)))",
+        "\tcase help:"
+      ],
+      "after": ["\tdefault:", "\t\treturn base", "\t}"],
+      "more": [],
+      "whole": false,
+      "verdict": "loose",
+      "heldBy": [],
+      "wording": true,
+      "millis": 837
+    },
+    {
+      "id": "61c9b653",
+      "key": "61c9b65385df3f2f6536ecf4",
+      "file": "internal/tui/model.go",
+      "line": 548,
+      "removed": [
+        "\t\tmutedStyle.Render(\"↑/↓ move   enter open/import   backspace parent\"),"
+      ],
+      "added": [
+        "\t\tmutedStyle.Render(\"↑/↓ move   ← parent   → open folder\"),",
+        "\t\tmutedStyle.Render(\"enter open/import   backspace parent\"),"
+      ],
+      "before": ["\t\t}", "\t}", "\tlines = append(lines, \"\","],
+      "after": [
+        "\t\tmutedStyle.Render(\"o system files   O system folder\"),",
+        "\t\tmutedStyle.Render(\"p paste/drag path   esc cancel\"),",
+        "\t)"
+      ],
+      "more": [],
+      "whole": false,
+      "verdict": "loose",
+      "heldBy": [],
+      "wording": false,
+      "millis": 840
+    }
+  ]
+}

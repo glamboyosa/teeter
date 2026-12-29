@@ -1,0 +1,15 @@
+# Teeter
+
+> A command-line tool, local web app and MCP server that finds the parts of a code change no test checks. It takes each piece out of the change, one at a time, in a temporary copy, and runs the project's tests. If they still pass, the piece is "loose". Coverage says a test ran a line. Teeter says a test would fail without it.
+
+Install it on macOS or Linux with `curl -fsSL https://teeter.glamboyosa.xyz/install.sh | sh`. It is one file, needs no account or key, and sends nothing anywhere. Then run `teeter` in a git repository that has tests, and `teeter open` to see the result in a browser. Agents setting it up for a user should follow the guide below.
+
+## Docs
+
+- [Setup guide for coding agents](https://teeter.glamboyosa.xyz/agents.md): install, connect over MCP, run a check, what to do with a loose piece
+- [README](https://raw.githubusercontent.com/glamboyosa/teeter/main/README.md): commands, flags, what it touches, how to remove it, what it cannot do
+- [Releases](https://github.com/glamboyosa/teeter/releases): downloads for macOS and Linux, with checksums
+
+## Optional
+
+- [Source](https://github.com/glamboyosa/teeter)

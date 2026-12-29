@@ -1,0 +1,42 @@
+@import '../src/index.css';
+@source '.';
+
+/* The score sticks to the top of a small screen and would cover focus. */
+@media (width < 64rem) {
+  html {
+    scroll-padding-top: 13rem;
+  }
+}
+
+@layer components {
+  .pull {
+    touch-action: pan-y;
+    user-select: none;
+    background: var(--paper);
+    color: var(--ink);
+    box-shadow: inset 0 0 0 2px var(--ink);
+    transform: translateX(var(--drag, 0));
+  }
+  .pull[data-found='held'] {
+    background: var(--ink);
+    color: var(--paper);
+  }
+  .pull[data-found='stuck'] {
+    background: var(--hollow);
+    box-shadow: none;
+  }
+  .pull[data-found='loose'],
+  .brick.pull[data-found='loose']:not(:disabled):hover {
+    z-index: 1;
+    background: var(--loose);
+    color: var(--on-loose);
+    box-shadow: none;
+    transform: translateX(calc(var(--side) * var(--pull)))
+      rotate(calc(var(--side) * 1.4deg));
+  }
+  .pull[data-dragging='true'] {
+    z-index: 3;
+    cursor: grabbing;
+    transition: none;
+  }
+}

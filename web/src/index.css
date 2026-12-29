@@ -1,0 +1,165 @@
+@import 'tailwindcss' source('.');
+
+/*
+ * Teeter. A change is a tower of blocks standing on the tests.
+ * Orange only ever means "no test holds this up".
+ */
+:root {
+  color-scheme: light dark;
+  --ink: light-dark(oklch(0.16 0 0), oklch(0.97 0 0));
+  --paper: light-dark(oklch(1 0 0), oklch(0.165 0 0));
+  --loose: oklch(0.72 0.2 44);
+  --on-loose: oklch(0.16 0 0);
+  --muted: light-dark(oklch(0.44 0 0), oklch(0.74 0 0));
+  --hollow: light-dark(oklch(0.93 0 0), oklch(0.24 0 0));
+}
+
+@theme inline {
+  --color-ink: var(--ink);
+  --color-paper: var(--paper);
+  --color-loose: var(--loose);
+  --color-on-loose: var(--on-loose);
+  --color-muted: var(--muted);
+  --color-hollow: var(--hollow);
+
+  --font-sans: 'Instrument Sans Variable', system-ui, sans-serif;
+  --font-block: 'Anybody Variable', 'Instrument Sans Variable', sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
+
+  --radius-block: 4px;
+}
+
+@theme {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+}
+
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+    @apply bg-paper;
+  }
+  body {
+    @apply overflow-x-clip bg-paper font-sans text-base text-ink antialiased;
+  }
+  button,
+  a,
+  textarea {
+    touch-action: manipulation;
+  }
+  button {
+    @apply cursor-pointer;
+  }
+  ::selection {
+    @apply bg-ink text-paper;
+  }
+  :focus-visible {
+    outline: 3px solid var(--ink);
+    outline-offset: 3px;
+  }
+  [tabindex='-1']:focus-visible {
+    outline: none;
+  }
+}
+
+@utility display {
+  font-family: var(--font-block);
+  font-weight: 850;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+@layer components {
+  .layer {
+    transform: translateX(calc(var(--lean) * var(--reach)))
+      rotate(calc(var(--lean) * 2.6deg));
+    transition: transform 700ms var(--ease-in-out);
+  }
+
+  /* What is left behind when a block slides out. */
+  .slot {
+    position: relative;
+    border-radius: var(--radius-block);
+    background: var(--hollow);
+  }
+
+  .brick {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    overflow: hidden;
+    border-radius: var(--radius-block);
+    text-align: left;
+    transform: translateX(0);
+    transition:
+      transform 260ms var(--ease-out),
+      background-color 160ms ease,
+      color 160ms ease;
+  }
+  .brick[data-look='waiting'] {
+    background: var(--paper);
+    color: var(--muted);
+    box-shadow: inset 0 0 0 2px var(--hollow);
+  }
+  .brick[data-look='held'] {
+    background: var(--ink);
+    color: var(--paper);
+  }
+  .brick[data-look='stuck'] {
+    background: var(--hollow);
+    color: var(--ink);
+  }
+  .brick[data-look='fine'] {
+    background: var(--paper);
+    color: var(--ink);
+    box-shadow: inset 0 0 0 2px var(--ink);
+  }
+  .brick[data-look='loose'],
+  .brick[data-look='asked'] {
+    background: var(--loose);
+    color: var(--on-loose);
+  }
+  .brick[data-look='loose'] {
+    z-index: 1;
+    transform: translateX(calc(var(--side) * var(--pull)))
+      rotate(calc(var(--side) * 1.4deg));
+  }
+  .brick[data-look='out'] {
+    background: transparent;
+    color: var(--muted);
+    box-shadow: none;
+    outline: 2px dashed var(--muted);
+    outline-offset: -2px;
+  }
+  .brick[data-pulling='true'] {
+    z-index: 1;
+    background: var(--paper);
+    color: var(--ink);
+    box-shadow: inset 0 0 0 2px var(--ink);
+    transform: translateX(calc(var(--side) * var(--pull)));
+  }
+  .brick[aria-current='true'] {
+    z-index: 2;
+  }
+  .brick:focus-visible,
+  .brick[aria-current='true'] {
+    outline: 3px solid var(--ink);
+    outline-offset: 3px;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .brick:not([data-look='loose'], [data-pulling='true']):hover {
+      transform: translateX(calc(var(--side) * 5px));
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

@@ -1,0 +1,30 @@
+version: 2
+
+project_name: teeter
+
+builds:
+  - id: teeter
+    main: ./cmd/teeter
+    binary: teeter
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - darwin
+      - linux
+    goarch:
+      - amd64
+      - arm64
+
+archives:
+  - ids:
+      - teeter
+    name_template: "teeter_{{ .Os }}_{{ .Arch }}"
+    formats:
+      - tar.gz
+    files:
+      - LICENSE
+      - README.md
+      - THIRD_PARTY_NOTICES.txt
+
+checksum:
+  name_template: checksums.txt
