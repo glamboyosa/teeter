@@ -15,7 +15,6 @@ import (
 	"github.com/glamboyosa/teeter/internal/change"
 	"github.com/glamboyosa/teeter/internal/check"
 	"github.com/glamboyosa/teeter/internal/mcpserver"
-	"github.com/glamboyosa/teeter/internal/plain"
 	"github.com/glamboyosa/teeter/internal/project"
 	"github.com/glamboyosa/teeter/internal/store"
 )
@@ -125,7 +124,7 @@ func newlyLoose(ctx context.Context, dir string) (string, error) {
 		return "", err
 	}
 	var text strings.Builder
-	fmt.Fprintf(&text, "Teeter took each piece of your change out and ran %q. Every test still passes without these:\n", plain.Line(report.Command))
+	fmt.Fprintf(&text, "Teeter took each piece of your change out and ran %q. Every test still passes without these:\n", report.Command)
 	for _, piece := range news {
 		fmt.Fprintf(&text, "\n%s\n%s\n", mcpserver.Where(piece), mcpserver.Patch(piece))
 	}
