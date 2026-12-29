@@ -18,3 +18,6 @@ func GiveUpQuickly(t *testing.T) {
 	grace = 300 * time.Millisecond
 	t.Cleanup(func() { grace = before })
 }
+
+// CopiesFor lets a test ask how many copies a machine gets.
+var CopiesFor = copiesFor

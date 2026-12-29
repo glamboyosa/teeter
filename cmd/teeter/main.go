@@ -44,7 +44,7 @@ If they still pass, nothing is holding that piece up.
 Flags for a check:
   --test "make test"      test command, when the usual one is wrong
   --budget 5m             time to spend pulling pieces (default 3m)
-  --workers 2             copies to test side by side (default 1)
+  --workers 1             copies to test side by side (default: as many as help)
   --strict                exit with 1 if any piece is loose, or 2 if some have no answer
   --json                  print the report as JSON
   --markdown              print the report for a pull request comment
@@ -92,7 +92,7 @@ func run(ctx context.Context, args []string) error {
 	case "open":
 		return open(ctx, args[1:])
 	case "mcp":
-		return mcpserver.Serve(ctx, ".", version(), project.Settings{Budget: defaultBudget, Workers: 1})
+		return mcpserver.Serve(ctx, ".", version(), project.Settings{Budget: defaultBudget})
 	case "connect", "disconnect":
 		return connect(command, args[1:])
 	case "watch", "unwatch":
@@ -118,7 +118,7 @@ const defaultBudget = 3 * time.Minute
 func addCheckFlags(flags *flag.FlagSet, settings *project.Settings) {
 	flags.StringVar(&settings.Command, "test", "", "")
 	flags.DurationVar(&settings.Budget, "budget", defaultBudget, "")
-	flags.IntVar(&settings.Workers, "workers", 1, "")
+	flags.IntVar(&settings.Workers, "workers", 0, "")
 	flags.Usage = func() { fmt.Fprint(os.Stderr, usage) }
 }
 
@@ -181,6 +181,9 @@ func checkChange(ctx context.Context, args []string) error {
 	}
 	if *asMarkdown && errors.Is(err, check.ErrNoneRan) {
 		fmt.Printf("%s\n**Teeter:** %s.\n", markFor(found.Root, found.Dir), check.ErrNoneRan)
+	}
+	if *asMarkdown && errors.Is(err, check.ErrLeftBehind) {
+		fmt.Printf("%s\n**Teeter:** %s.\n", markFor(found.Root, found.Dir), check.ErrLeftBehind)
 	}
 	if err != nil {
 		if app == nil || ctx.Err() != nil {

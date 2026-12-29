@@ -10,6 +10,9 @@ inputs:
   budget:
     description: Time to spend after the first test run.
     default: 5m
+  workers:
+    description: Copies to test side by side. Use 1 if your tests share a database. 0 picks a number.
+    default: "0"
   working-directory:
     description: Folder to check.
     default: .
@@ -51,6 +54,7 @@ runs:
       env:
         TEST: ${{ inputs.test }}
         BUDGET: ${{ inputs.budget }}
+        WORKERS: ${{ inputs.workers }}
         STRICT: ${{ inputs.strict }}
         BASE: ${{ github.event.pull_request.base.sha }}
         REPORT: ${{ runner.temp }}/teeter/report.md
@@ -72,7 +76,7 @@ runs:
         # Line numbers are those of the code that was checked.
         TEETER_LINK_BASE="$FILES/$(git rev-parse HEAD)"
         export TEETER_LINK_BASE
-        flags=(--markdown --budget "$BUDGET")
+        flags=(--markdown --budget "$BUDGET" --workers "$WORKERS")
         if [ -n "$TEST" ]; then flags+=(--test "$TEST"); fi
         if [ "$STRICT" = true ]; then flags+=(--strict); fi
         status=0

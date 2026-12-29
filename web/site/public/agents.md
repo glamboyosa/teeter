@@ -64,7 +64,7 @@ If time runs out, run it again. It carries on where it stopped.
 
 This checks everything since the branch left `main`, plus uncommitted work. If there is nothing there, it checks the last commit. To check something else, name it: `teeter abc123` or `teeter main...HEAD`.
 
-If the tests fail because an ignored file such as `.env` is missing, ask the user whether you may list it in `.worktreeinclude`. If Teeter picks the wrong test command, name it: `teeter --test "make test"`. For output you can parse, add `--json`.
+If the tests fail because an ignored file such as `.env` is missing, ask the user whether you may list it in `.worktreeinclude`. If Teeter picks the wrong test command, name it: `teeter --test "make test"`. If the tests write to a shared database, add `--workers 1`, because Teeter can run several copies of them at once. For output you can parse, add `--json`.
 
 ## 5. Act on loose pieces
 

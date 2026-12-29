@@ -74,6 +74,9 @@ func (p *Project) Check(ctx context.Context, settings Settings, progress func(ch
 	if err != nil {
 		return check.Report{}, err
 	}
+	// This check replaces the last report, so one that cannot be read is no loss.
+	last, err := p.Store.Report()
+	isAlone := err == nil && last != nil && last.IsAlone
 	dir := settings.Dir
 	if dir == "" {
 		dir = p.Dir
@@ -87,6 +90,7 @@ func (p *Project) Check(ctx context.Context, settings Settings, progress func(ch
 		Suite:    settings.Suite,
 		Budget:   settings.Budget,
 		Workers:  settings.Workers,
+		IsAlone:  isAlone,
 		Remember: pulls,
 		Changed: func(report check.Report) {
 			if err := p.Store.SaveReport(report); err != nil {

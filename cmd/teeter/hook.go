@@ -78,7 +78,7 @@ func newlyLoose(ctx context.Context, dir string) (string, error) {
 	if told.Version == version {
 		return "", nil
 	}
-	report, err := found.Check(ctx, project.Settings{Budget: hookLimit / 2, Workers: 1}, nil)
+	report, err := found.Check(ctx, project.Settings{Budget: hookLimit / 2}, nil)
 	if errors.Is(err, store.ErrBusy) {
 		return "", nil // it gets another turn when the agent stops again
 	}

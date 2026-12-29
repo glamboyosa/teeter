@@ -33,7 +33,12 @@ type Result struct {
 	Tests   []string // names of failing tests, when the runner prints them
 	Tail    string   // last lines of output
 	Took    time.Duration
-	IsEmpty bool // the runner says it found no test, whether or not it calls that a failure
+	Worked  time.Duration // processor time, more than Took when several cores were busy
+	IsEmpty bool          // the runner says it found no test, whether or not it calls that a failure
+	IsClash bool          // something else held a port or a database that the tests need
+	Files   []string      // test files with a failure, when the runner prints them
+	Cached  []string      // Go packages whose result came from Go's test cache
+	Passed  []string      // Go packages that passed
 }
 
 // Suite is a test command and the folder it runs in, relative to the project.
@@ -130,61 +135,118 @@ func detectNode(root, dir string) string {
 // npmTest matches the commands that run the "test" script of package.json.
 var npmTest = regexp.MustCompile(`^(npm|pnpm|yarn|bun)( run)? test$`)
 
-// Related returns a suite that runs only the tests that import file, a path
-// from root. It returns false unless the test script is a plain call to Jest or
-// Vitest, because guessing at anything else could skip tests.
-func (s Suite) Related(root, file string) (Suite, bool) {
+// jsRunner reads a test script that is a plain call to Jest or Vitest. It returns
+// false for anything else, because guessing could skip tests.
+func (s Suite) jsRunner(root string) (runner string, flags []string, ok bool) {
 	if !npmTest.MatchString(s.Command) {
-		return Suite{}, false
+		return "", nil, false
 	}
-	dir := filepath.Join(root, s.Dir)
-	raw, err := os.ReadFile(filepath.Join(dir, "package.json"))
+	raw, err := os.ReadFile(filepath.Join(root, s.Dir, "package.json"))
 	if err != nil {
-		return Suite{}, false
+		return "", nil, false
 	}
 	var manifest struct{ Scripts map[string]string }
 	if json.Unmarshal(raw, &manifest) != nil {
-		return Suite{}, false
+		return "", nil, false
 	}
 	// A build before the tests can leave files behind that they then run.
 	if manifest.Scripts["pretest"] != "" || manifest.Scripts["posttest"] != "" {
-		return Suite{}, false
+		return "", nil, false
 	}
 	words := strings.Fields(manifest.Scripts["test"])
 	if len(words) == 0 || strings.ContainsAny(manifest.Scripts["test"], "&|;<>$`\"'") {
-		return Suite{}, false
+		return "", nil, false
 	}
-	runner, flags := words[0], words[1:]
+	runner, flags = words[0], words[1:]
 	if runner == "vitest" && len(flags) > 0 && flags[0] == "run" {
 		flags = flags[1:]
 	}
-	// The related command brings its own.
+	// The commands built from this bring their own.
 	flags = slices.DeleteFunc(flags, func(flag string) bool { return flag == "--run" })
 	for _, flag := range flags {
 		// A bare word could be a filter, or the value of the flag before it.
 		if !strings.HasPrefix(flag, "-") {
-			return Suite{}, false
+			return "", nil, false
 		}
 	}
-	path, err := filepath.Rel(dir, filepath.Join(root, file))
+	return runner, flags, runner == "vitest" || runner == "jest"
+}
+
+// calling returns a suite that calls a JavaScript test runner directly.
+func (s Suite) calling(root string, words []string) Suite {
+	binaries := []string{filepath.Join(root, s.Dir, "node_modules", ".bin"), filepath.Join(root, "node_modules", ".bin"), os.Getenv("PATH")}
+	return Suite{
+		Command: strings.Join(words, " "),
+		Dir:     s.Dir,
+		Env:     append(slices.Clone(s.Env), "PATH="+strings.Join(binaries, string(os.PathListSeparator))),
+	}
+}
+
+func quote(path string) string { return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'" }
+
+// Related returns a suite that runs only the tests that import file, a path
+// from root. For Go, that is the package of the file.
+func (s Suite) Related(root, file string) (Suite, bool) {
+	path, err := filepath.Rel(filepath.Join(root, s.Dir), filepath.Join(root, file))
 	if err != nil {
 		return Suite{}, false
 	}
-	switch runner {
-	case "vitest":
-		words = append([]string{"vitest", "related", "--run", "--passWithNoTests"}, flags...)
-	case "jest":
-		words = append([]string{"jest", "--passWithNoTests"}, append(flags, "--findRelatedTests")...)
-	default:
+	if s.Command == "go test ./..." && strings.HasSuffix(file, ".go") {
+		return Suite{Command: "go test " + quote("./"+filepath.Dir(path)), Dir: s.Dir, Env: s.Env}, true
+	}
+	runner, flags, ok := s.jsRunner(root)
+	if !ok {
 		return Suite{}, false
 	}
-	path = "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
-	binaries := []string{filepath.Join(dir, "node_modules", ".bin"), filepath.Join(root, "node_modules", ".bin"), os.Getenv("PATH")}
-	return Suite{
-		Command: strings.Join(words, " ") + " " + path,
-		Dir:     s.Dir,
-		Env:     append(slices.Clone(s.Env), "PATH="+strings.Join(binaries, string(os.PathListSeparator))),
-	}, true
+	words := append([]string{"vitest", "related", "--run", "--passWithNoTests"}, flags...)
+	if runner == "jest" {
+		words = append([]string{"jest", "--passWithNoTests"}, append(flags, "--findRelatedTests")...)
+	}
+	return s.calling(root, append(words, quote(path))), true
+}
+
+// Only returns a suite that runs one test file, named as in Result.Files.
+func (s Suite) Only(root, file string) (Suite, bool) {
+	if info, err := os.Stat(filepath.Join(root, s.Dir, file)); err != nil || !info.Mode().IsRegular() {
+		return Suite{}, false
+	}
+	if strings.HasSuffix(s.Command, "python -m pytest -q") || s.Command == "python3 -m pytest -q" {
+		return Suite{Command: s.Command + " " + quote(file), Dir: s.Dir, Env: s.Env}, true
+	}
+	runner, flags, ok := s.jsRunner(root)
+	if !ok {
+		return Suite{}, false
+	}
+	words := append([]string{"vitest", "run"}, flags...)
+	if runner == "jest" {
+		words = append([]string{"jest"}, append(flags, "--runTestsByPath")...)
+	}
+	return s.calling(root, append(words, quote(file))), true
+}
+
+// Private returns the suite with test results in Go's cache that only one check
+// sees. Go remembers a test by the files it opens itself. It cannot see what a
+// program that the test starts reads, so an older result can be wrong. The time
+// limit is part of the name of a result, and nanoseconds do not change it.
+func (s Suite) Private(check time.Time) Suite {
+	if strings.HasPrefix(s.Command, "go test ") && !strings.Contains(s.Command, "-timeout") {
+		limit := 10*time.Minute + time.Duration(check.UnixNano()%int64(time.Second))
+		s.Command = strings.Replace(s.Command, "go test ", "go test -timeout="+limit.String()+" ", 1)
+	}
+	return s
+}
+
+// Fresh returns the suite with Go's test cache off, for all packages or only
+// the named ones.
+func (s Suite) Fresh(packages ...string) Suite {
+	if !strings.HasPrefix(s.Command, "go test") {
+		return s
+	}
+	s.Command = strings.Replace(s.Command, "go test", "go test -count=1", 1)
+	if len(packages) > 0 {
+		s.Command = strings.Replace(s.Command, "./...", strings.Join(packages, " "), 1)
+	}
+	return s
 }
 
 // Run runs the suite in root and stops it after limit.
@@ -214,6 +276,9 @@ func (s Suite) Run(ctx context.Context, root string, limit time.Duration) (Resul
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}
 	result := Result{Took: time.Since(start)}
+	if cmd.ProcessState != nil {
+		result.Worked = cmd.ProcessState.UserTime() + cmd.ProcessState.SystemTime()
+	}
 	if ctx.Err() != nil {
 		return result, ctx.Err()
 	}
@@ -221,13 +286,14 @@ func (s Suite) Run(ctx context.Context, root string, limit time.Duration) (Resul
 	if goEvents {
 		// Other commands may follow it, and their tests are not in the events.
 		result.IsEmpty = err == nil && !anyGoTest.MatchString(text) && !strings.ContainsAny(command, "&|;")
-		text, result.Tests = readGoEvents(text)
+		text, result.Tests, result.Passed, result.Cached = readGoEvents(text)
 	} else {
 		text = ansi.ReplaceAllString(text, "")
-		result.Tests = failingTests(text)
+		result.Tests, result.Files = failingTests(text), failingFiles(text)
 		result.IsEmpty = noTestRan.MatchString(text) && !someTestRan.MatchString(text)
 	}
 	result.Tail = tail(text, 30)
+	result.IsClash = clash.MatchString(text)
 
 	var exit *exec.ExitError
 	switch {
@@ -260,7 +326,7 @@ func cleanEnv() []string {
 
 // readGoEvents turns "go test -json" output into the failing tests and the
 // output that belongs to them. The rest is noise from tests that passed.
-func readGoEvents(raw string) (text string, failed []string) {
+func readGoEvents(raw string) (text string, failed, passed, cached []string) {
 	type owner struct{ Package, Test string }
 	var output strings.Builder
 	pending := map[owner]string{}
@@ -273,8 +339,15 @@ func readGoEvents(raw string) (text string, failed []string) {
 		from := owner{event.Package, event.Test}
 		switch event.Action {
 		case "output", "build-output":
+			if event.Test == "" && strings.HasPrefix(event.Output, "ok ") && strings.Contains(event.Output, "\t(cached)") {
+				cached = append(cached, event.Package)
+			}
 			if !strings.HasPrefix(event.Output, "=== ") {
 				pending[from] += event.Output
+			}
+		case "pass":
+			if event.Test == "" {
+				passed = append(passed, event.Package)
 			}
 		case "fail":
 			output.WriteString(pending[from])
@@ -289,7 +362,7 @@ func readGoEvents(raw string) (text string, failed []string) {
 			output.WriteString(left)
 		}
 	}
-	return output.String(), withoutParents(failed)
+	return output.String(), withoutParents(failed), passed, cached
 }
 
 // withoutParents drops TestX when TestX/case is also listed.
@@ -330,6 +403,22 @@ var failureLines = []*regexp.Regexp{
 	regexp.MustCompile(`(?m)^rspec \S+ # (.+)$`),                                    // rspec
 	regexp.MustCompile(`(?m)^\s+\d+\) test (.+ \(\S+\))$`),                          // ExUnit
 }
+
+// failedFile matches a test file with a failure, as Vitest, Jest and pytest
+// print it.
+var failedFile = regexp.MustCompile(`(?m)^\s*(?:FAIL\s+(?:\|[^|]+\|\s*)?([^\s>]+\.[cm]?[jt]sx?)\b|FAILED ([^\s:]+\.py)::)`)
+
+func failingFiles(text string) []string {
+	var files []string
+	for _, match := range failedFile.FindAllStringSubmatch(text, -1) {
+		if name := match[1] + match[2]; !slices.Contains(files, name) {
+			files = append(files, name)
+		}
+	}
+	return files
+}
+
+var clash = regexp.MustCompile(`(?i)EADDRINUSE|address already in use|database is locked`)
 
 func failingTests(text string) []string {
 	var names []string
