@@ -163,11 +163,17 @@ func TestStrictWantsAnAnswerForEverything(t *testing.T) {
 func TestHookGoesOnUntilItGetsNoFurther(t *testing.T) {
 	t.Setenv("TEETER_HOME", t.TempDir())
 	before := hookLimit
-	hookLimit = 1500 * time.Millisecond
+	hookLimit = 2 * time.Second
 	t.Cleanup(func() { hookLimit = before })
+	// On a busy machine, the real npm can take the whole limit to start.
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "npm"), []byte("#!/bin/sh\nexec sh tests/run.sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	repo := testrepo.New(t, map[string]string{
 		"package.json": `{"scripts":{"test":"sh tests/run.sh"}}`,
-		"tests/run.sh": "sleep 0.4\n",
+		"tests/run.sh": "sleep 0.5\n",
 		"a.sh":         "a=1\n",
 		"b.sh":         "b=1\n",
 	})
