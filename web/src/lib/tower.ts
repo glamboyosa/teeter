@@ -11,7 +11,8 @@ export const lookOf = (
   piece: Piece,
   choices: Record<string, Decision>,
 ): Look => {
-  if (piece.verdict === 'untried') return 'waiting'
+  if (piece.verdict === 'untried' || piece.verdict === 'unclear')
+    return 'waiting'
   if (piece.verdict !== 'loose') return piece.verdict
   const choice = choices[piece.key]?.choice
   if (choice === undefined) return 'loose'
@@ -25,6 +26,8 @@ const sizeOf = (piece: Piece) =>
     (total, part) => total + part.added.length + part.removed.length,
     0,
   )
+
+const isLoose = (piece: Piece) => piece.verdict === 'loose'
 
 /**
  * Stacks pieces into rows, in file order. A long piece fills a row alone. In
@@ -51,7 +54,6 @@ export const stack = (
   }
 
   return rows.map((row, index) => {
-    const isLoose = (piece: Piece) => piece.verdict === 'loose'
     const loose = row.filter(isLoose)
     const firm = row.filter((piece) => !isLoose(piece))
     // Odd rows start on the left, so the tower does not only bulge one way.

@@ -259,7 +259,10 @@ const Summary = ({
     (piece) => piece.verdict === 'waiting',
   ).length
   const isComplete =
-    waiting === 0 && report.pieces.every(({ verdict }) => verdict !== 'untried')
+    waiting === 0 &&
+    report.pieces.every(
+      ({ verdict }) => verdict !== 'untried' && verdict !== 'unclear',
+    )
   const asked = state.requests.filter((request) => request.status === 'asked')
 
   const headline = () => {
@@ -321,6 +324,7 @@ const Tally = ({ report, state }: { report: Report; state: State }) => {
     [covered, 'covered since you asked'],
     [count('stuck'), 'will not build without'],
     [count('untried'), 'not checked in time'],
+    [count('unclear'), 'unclear, because a test is unreliable'],
   ] as const
   return (
     <ul className="mt-5 flex flex-wrap gap-x-6 gap-y-1 text-muted">

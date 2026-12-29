@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -23,6 +24,7 @@ const (
 	Failed   Outcome = "failed"   // at least one test noticed
 	Broken   Outcome = "broken"   // the code did not build or load, so no test had a say
 	TimedOut Outcome = "timedout" // ran far longer than the untouched change
+	Unclear  Outcome = "unclear"  // two runs of the same code disagreed
 )
 
 // Result is one run of the test command.
@@ -31,6 +33,7 @@ type Result struct {
 	Tests   []string // names of failing tests, when the runner prints them
 	Tail    string   // last lines of output
 	Took    time.Duration
+	IsEmpty bool // the runner says it found no test, whether or not it calls that a failure
 }
 
 // Suite is a test command and the folder it runs in, relative to the project.
@@ -40,8 +43,9 @@ type Suite struct {
 	Env     []string
 }
 
-// Detect finds the usual test command for the project in dir.
-func Detect(dir string) string {
+// Detect finds the usual test command for the project in a folder of root.
+func Detect(root, folder string) string {
+	dir := filepath.Join(root, folder)
 	has := func(name string) bool {
 		_, err := os.Stat(filepath.Join(dir, name))
 		return err == nil
@@ -50,10 +54,10 @@ func Detect(dir string) string {
 	case has("go.mod"):
 		return "go test ./..."
 	case has("package.json"):
-		return detectNode(dir, has)
+		return detectNode(root, dir)
 	case has("Cargo.toml"):
 		return "cargo test"
-	case has("pyproject.toml"), has("pytest.ini"), has("setup.py"), has("setup.cfg"), has("tox.ini"):
+	case usesPytest(dir):
 		if has(".venv/bin/python") {
 			return ".venv/bin/python -m pytest -q"
 		}
@@ -66,7 +70,31 @@ func Detect(dir string) string {
 	return ""
 }
 
-func detectNode(dir string, has func(string) bool) string {
+// usesPytest looks for tests as well as a manifest, because many projects keep a
+// pyproject.toml at the top only to set up a formatter.
+func usesPytest(dir string) bool {
+	isPython := false
+	for _, name := range []string{"pytest.ini", "pyproject.toml", "setup.py", "setup.cfg", "tox.ini"} {
+		text, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			continue
+		}
+		if isPython = true; name == "pytest.ini" || strings.Contains(string(text), "pytest") {
+			return true
+		}
+	}
+	if !isPython {
+		return false
+	}
+	for _, pattern := range []string{"conftest.py", "test_*.py", "*/test_*.py", "*/*/test_*.py", "*/*/*/test_*.py", "*_test.py", "*/*_test.py", "*/*/*_test.py"} {
+		if found, err := filepath.Glob(filepath.Join(dir, pattern)); err == nil && len(found) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func detectNode(root, dir string) string {
 	raw, err := os.ReadFile(filepath.Join(dir, "package.json"))
 	if err != nil {
 		return ""
@@ -74,8 +102,19 @@ func detectNode(dir string, has func(string) bool) string {
 	var manifest struct {
 		Scripts map[string]string `json:"scripts"`
 	}
-	if json.Unmarshal(raw, &manifest) != nil || manifest.Scripts["test"] == "" {
+	if json.Unmarshal(raw, &manifest) != nil || manifest.Scripts["test"] == "" || strings.Contains(manifest.Scripts["test"], "no test specified") {
 		return ""
+	}
+	// In a workspace, only the top folder has the lockfile.
+	has := func(name string) bool {
+		for at := dir; ; at = filepath.Dir(at) {
+			if _, err := os.Stat(filepath.Join(at, name)); err == nil {
+				return true
+			}
+			if at == root || at == filepath.Dir(at) {
+				return false
+			}
+		}
 	}
 	switch {
 	case has("pnpm-lock.yaml"):
@@ -86,6 +125,66 @@ func detectNode(dir string, has func(string) bool) string {
 		return "yarn test"
 	}
 	return "npm test"
+}
+
+// npmTest matches the commands that run the "test" script of package.json.
+var npmTest = regexp.MustCompile(`^(npm|pnpm|yarn|bun)( run)? test$`)
+
+// Related returns a suite that runs only the tests that import file, a path
+// from root. It returns false unless the test script is a plain call to Jest or
+// Vitest, because guessing at anything else could skip tests.
+func (s Suite) Related(root, file string) (Suite, bool) {
+	if !npmTest.MatchString(s.Command) {
+		return Suite{}, false
+	}
+	dir := filepath.Join(root, s.Dir)
+	raw, err := os.ReadFile(filepath.Join(dir, "package.json"))
+	if err != nil {
+		return Suite{}, false
+	}
+	var manifest struct{ Scripts map[string]string }
+	if json.Unmarshal(raw, &manifest) != nil {
+		return Suite{}, false
+	}
+	// A build before the tests can leave files behind that they then run.
+	if manifest.Scripts["pretest"] != "" || manifest.Scripts["posttest"] != "" {
+		return Suite{}, false
+	}
+	words := strings.Fields(manifest.Scripts["test"])
+	if len(words) == 0 || strings.ContainsAny(manifest.Scripts["test"], "&|;<>$`\"'") {
+		return Suite{}, false
+	}
+	runner, flags := words[0], words[1:]
+	if runner == "vitest" && len(flags) > 0 && flags[0] == "run" {
+		flags = flags[1:]
+	}
+	// The related command brings its own.
+	flags = slices.DeleteFunc(flags, func(flag string) bool { return flag == "--run" })
+	for _, flag := range flags {
+		// A bare word could be a filter, or the value of the flag before it.
+		if !strings.HasPrefix(flag, "-") {
+			return Suite{}, false
+		}
+	}
+	path, err := filepath.Rel(dir, filepath.Join(root, file))
+	if err != nil {
+		return Suite{}, false
+	}
+	switch runner {
+	case "vitest":
+		words = append([]string{"vitest", "related", "--run", "--passWithNoTests"}, flags...)
+	case "jest":
+		words = append([]string{"jest", "--passWithNoTests"}, append(flags, "--findRelatedTests")...)
+	default:
+		return Suite{}, false
+	}
+	path = "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
+	binaries := []string{filepath.Join(dir, "node_modules", ".bin"), filepath.Join(root, "node_modules", ".bin"), os.Getenv("PATH")}
+	return Suite{
+		Command: strings.Join(words, " ") + " " + path,
+		Dir:     s.Dir,
+		Env:     append(slices.Clone(s.Env), "PATH="+strings.Join(binaries, string(os.PathListSeparator))),
+	}, true
 }
 
 // Run runs the suite in root and stops it after limit.
@@ -99,7 +198,7 @@ func (s Suite) Run(ctx context.Context, root string, limit time.Duration) (Resul
 	}
 	cmd := exec.CommandContext(runCtx, "sh", "-c", command)
 	cmd.Dir = filepath.Join(root, s.Dir)
-	cmd.Env = append(cleanEnv(), "CI=1", "NO_COLOR=1", "FORCE_COLOR=0", "PYTHONDONTWRITEBYTECODE=1")
+	cmd.Env = append(cleanEnv(), "CI=1", "PYTHONDONTWRITEBYTECODE=1")
 	cmd.Env = append(cmd.Env, s.Env...)
 	var output bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &output, &output
@@ -120,10 +219,13 @@ func (s Suite) Run(ctx context.Context, root string, limit time.Duration) (Resul
 	}
 	text := output.String()
 	if goEvents {
+		// Other commands may follow it, and their tests are not in the events.
+		result.IsEmpty = err == nil && !anyGoTest.MatchString(text) && !strings.ContainsAny(command, "&|;")
 		text, result.Tests = readGoEvents(text)
 	} else {
 		text = ansi.ReplaceAllString(text, "")
 		result.Tests = failingTests(text)
+		result.IsEmpty = noTestRan.MatchString(text) && !someTestRan.MatchString(text)
 	}
 	result.Tail = tail(text, 30)
 
@@ -144,11 +246,12 @@ func (s Suite) Run(ctx context.Context, root string, limit time.Duration) (Resul
 }
 
 // cleanEnv drops variables that would make git commands in tests act on the
-// user's repository instead of the sandbox.
+// user's repository instead of the sandbox, and the one the GitHub Action sets
+// for Teeter itself.
 func cleanEnv() []string {
 	var env []string
 	for _, pair := range os.Environ() {
-		if !strings.HasPrefix(pair, "GIT_") {
+		if !strings.HasPrefix(pair, "GIT_") && !strings.HasPrefix(pair, "TEETER_LINK_BASE=") {
 			env = append(env, pair)
 		}
 	}
@@ -203,6 +306,14 @@ func withoutParents(names []string) []string {
 	}
 	return leaves
 }
+
+var anyGoTest = regexp.MustCompile(`"Action":"run"`)
+
+// noTestRan matches how runners say that they found nothing to run.
+var noTestRan = regexp.MustCompile(`(?m)^(?:ℹ|#) tests 0$|^Ran 0 tests|^No test files found|^No tests found|^(?:=+ )?no tests ran|^0 examples, 0 failures`)
+
+// someTestRan covers a command that tests several packages, some of them empty.
+var someTestRan = regexp.MustCompile(`(?m)^(?:ℹ|#) tests [1-9]|\b[1-9]\d* (?:passed|failed|passing|failing|pass|fail)\b|^Ran [1-9]|^[1-9]\d* examples?,`)
 
 var ansi = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`)
 

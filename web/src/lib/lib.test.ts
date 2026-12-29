@@ -79,7 +79,7 @@ describe('the tower', () => {
     const shown = stack(pieces, {}, 3)
       .flat()
       .map((block) => block.piece.key)
-    expect(shown.sort()).toEqual(pieces.map(({ key }) => key).sort())
+    expect(shown.toSorted()).toEqual(pieces.map(({ key }) => key).toSorted())
   })
 
   it('puts loose pieces where they can slide out', () => {
@@ -103,6 +103,13 @@ describe('the tower', () => {
     const held = piece({ verdict: 'held' })
     expect(lookOf(held, decided(held, 'test'))).toBe('held')
   })
+
+  it.each(['untried', 'unclear'] as const)(
+    'shows an %s piece as one without an answer',
+    (verdict) => {
+      expect(lookOf(piece({ verdict }), {})).toBe('waiting')
+    },
+  )
 })
 
 describe('promptFor', () => {

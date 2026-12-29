@@ -22,6 +22,7 @@ const (
 	Loose   Verdict = "loose"   // every test still passed without it
 	Stuck   Verdict = "stuck"   // the code does not build without it
 	Untried Verdict = "untried" // the time budget ran out first
+	Unclear Verdict = "unclear" // the tests gave two different answers without it
 )
 
 // Part is one run of changed lines.
@@ -86,7 +87,8 @@ type Report struct {
 	Dir        string     `json:"dir"`
 	Tree       string     `json:"tree"`
 	Command    string     `json:"command"`
-	TestDir    string     `json:"testDir"` // folder the command runs in, from Root
+	IsGiven    bool       `json:"isGiven"` // a person named the command
+	TestDir    string     `json:"testDir"` // folder a given command runs in, from Root
 	State      State      `json:"state"`
 	Problem    string     `json:"problem,omitempty"`
 	Output     string     `json:"output,omitempty"` // test output that explains Problem
@@ -100,6 +102,7 @@ type Report struct {
 	Hollow     bool       `json:"hollow"`  // tests pass with every piece out at once
 	Bare       []string   `json:"bare"`    // files whose whole change no test notices
 	Current    string     `json:"current"` // piece being pulled right now
+	Learned    int        `json:"-"`       // results that the next check can use
 }
 
 // Count returns how many pieces have a verdict.
@@ -185,7 +188,7 @@ func piecesOf(file change.File) (pieces []Piece, why string) {
 	switch {
 	case file.Skip != "":
 		return nil, file.Skip
-	case isTest(file.Path):
+	case IsTest(file.Path):
 		return nil, "test"
 	case manifests[path.Base(file.Path)]:
 		return nil, "package manifest"

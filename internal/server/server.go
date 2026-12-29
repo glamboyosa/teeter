@@ -255,7 +255,9 @@ func (s *Server) check(w http.ResponseWriter, _ *http.Request) {
 			settings.Range = report.Range
 		}
 		settings.Dir = report.Dir
-		settings.Suite = &suite.Suite{Command: report.Command, Dir: report.TestDir}
+		if report.IsGiven {
+			settings.Suite = &suite.Suite{Command: report.Command, Dir: report.TestDir}
+		}
 	}
 	s.checks.Go(func() {
 		report, err := s.project.Check(s.base, settings, nil)

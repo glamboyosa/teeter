@@ -64,7 +64,7 @@ If time runs out, run it again. It carries on where it stopped.
 
 This checks everything since the branch left `main`, plus uncommitted work. If there is nothing there, it checks the last commit. To check something else, name it: `teeter abc123` or `teeter main...HEAD`.
 
-If Teeter picks the wrong test command, name it: `teeter --test "make test"`. For output you can parse, add `--json`.
+If the tests fail because an ignored file such as `.env` is missing, ask the user whether you may list it in `.worktreeinclude`. If Teeter picks the wrong test command, name it: `teeter --test "make test"`. For output you can parse, add `--json`.
 
 ## 5. Act on loose pieces
 
@@ -77,7 +77,18 @@ Do not delete a loose piece to make it disappear. Loose means that no test notic
 
 Then run `teeter` again. A piece is covered only when Teeter takes it out and a test fails.
 
-## 6. Tell the user
+## 6. Offer to check every change
+
+Ask the user whether Teeter should check your work each time you finish in this project. If they agree, run one of these there:
+
+```sh
+teeter watch claude
+teeter watch codex
+```
+
+For Codex, tell the user to type `/hooks` and trust the new hook. If the hook sends you back, act on the loose pieces as in step 5. `teeter unwatch claude` takes it out.
+
+## 7. Tell the user
 
 Say how many pieces were loose and what you did about each one. Then tell them to run this to see the result and ask for more tests:
 

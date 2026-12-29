@@ -33,7 +33,7 @@ const candidatesFor = (piece: Piece): string[] => {
   const names = lines.flatMap((line) => {
     const code = line.replace(quoted, '')
     const matched = patterns.map((pattern) => pattern.exec(code)?.[1])
-    const words = (code.match(/[A-Za-z_]\w+/g) ?? []).sort(
+    const words = (code.match(/[A-Za-z_]\w+/g) ?? []).toSorted(
       (a, b) => b.length - a.length,
     )
     return [...matched, ...words].filter(isTelling)

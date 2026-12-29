@@ -2,10 +2,13 @@ package check
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -43,16 +46,34 @@ const maxDepth = 4
 // smallest is the number of added lines below which a piece is left whole.
 const smallest = 3
 
+const noTests = "no test command found for it"
+
+// ErrNoneRan means the test command works but there is nothing in it.
+var ErrNoneRan = errors.New("the test command ran no tests, so nothing protects this change")
+
+// WhyNoneRan is the reason for a file whose tests are empty.
+const WhyNoneRan = "its test command runs no tests"
+
+// WhyFailing starts the reason for a file whose tests fail before any pull.
+const WhyFailing = "its tests already fail"
+
+// ErrNoTests means that no part of the change has tests to run.
+var ErrNoTests = errors.New("no test command found: pass one, for example  teeter --test \"make test\"")
+
 // ErrTestsFail means the change fails its own tests before anything is pulled.
 var ErrTestsFail = errors.New("the tests fail before anything is pulled out")
 
 type checker struct {
 	options Options
 	change  *change.Change
-	suite   suite.Suite
 	files   map[string]change.File
-	limit   time.Duration
-	pythons []string // Python environments the tests may use
+	pythons []string // Python environments in the project
+	copied  string   // hash of the ignored files that the tests get
+
+	given    *suite.Suite      // the only suite, when a person named it
+	commands map[string]string // the test command found in each folder
+	suites   []suite.Suite     // every suite this check runs
+	plans    map[string]plan   // for each file with pieces
 
 	mu     sync.Mutex
 	report Report
@@ -66,25 +87,21 @@ func Run(ctx context.Context, options Options) (Report, error) {
 	}
 	defer os.RemoveAll(work)
 
-	diff, err := change.Read(options.Dir, change.Spec{Range: options.Range}, filepath.Join(work, "objects"))
+	diff, err := change.Read(options.Dir, change.Spec{Range: options.Range, IsTest: IsTest}, filepath.Join(work, "objects"))
 	if err != nil {
 		return Report{}, err
 	}
-	command := options.Command
-	testDir := diff.Dir
-	if command == "" && options.Suite != nil {
-		command, testDir = options.Suite.Command, options.Suite.Dir
+	c := &checker{options: options, change: diff, files: map[string]change.File{}, commands: map[string]string{}, plans: map[string]plan{}}
+	switch {
+	case options.Command != "":
+		c.given = &suite.Suite{Command: options.Command, Dir: diff.Dir}
+	case options.Suite != nil:
+		c.given = options.Suite
 	}
-	if command == "" {
-		if command = suite.Detect(filepath.Join(diff.Root, diff.Dir)); command == "" {
-			command, testDir = suite.Detect(diff.Root), ""
-		}
-		if command == "" {
-			return Report{}, errors.New("no test command found: pass one, for example  teeter --test \"make test\"")
-		}
+	ignored, err := diff.Ignored(".teeterignore")
+	if err != nil {
+		return Report{}, err
 	}
-
-	c := &checker{options: options, change: diff, suite: suite.Suite{Command: command, Dir: testDir}, files: map[string]change.File{}}
 	c.report = Report{
 		ID:        time.Now().UTC().Format("20060102-150405.000"),
 		PID:       os.Getpid(),
@@ -94,8 +111,7 @@ func Run(ctx context.Context, options Options) (Report, error) {
 		Range:     options.Range,
 		Dir:       options.Dir,
 		Tree:      diff.Tree,
-		Command:   command,
-		TestDir:   testDir,
+		IsGiven:   c.given != nil,
 		State:     Running,
 		StartedAt: time.Now(),
 		Pieces:    []Piece{},
@@ -106,6 +122,20 @@ func Run(ctx context.Context, options Options) (Report, error) {
 	for _, file := range diff.Files {
 		c.files[file.Path] = file
 		pieces, why := piecesOf(file)
+		var suites []suite.Suite
+		if ignored[file.Path] {
+			pieces, why = nil, ""
+		}
+		if len(pieces) > 0 {
+			if suites = c.suitesFor(file.Path); len(suites) == 0 {
+				pieces, why = nil, noTests
+			}
+		}
+		for _, tests := range suites {
+			if !slices.ContainsFunc(c.suites, func(known suite.Suite) bool { return known.Command == tests.Command && known.Dir == tests.Dir }) {
+				c.suites = append(c.suites, tests)
+			}
+		}
 		c.report.Pieces = append(c.report.Pieces, pieces...)
 		switch why {
 		case "", "not code":
@@ -114,6 +144,13 @@ func Run(ctx context.Context, options Options) (Report, error) {
 		default:
 			c.report.Skipped = append(c.report.Skipped, Skipped{file.Path, why})
 		}
+	}
+	if len(c.suites) == 0 && slices.ContainsFunc(c.report.Skipped, func(skipped Skipped) bool { return skipped.Why == noTests }) {
+		return Report{}, ErrNoTests
+	}
+	c.report.Command = c.commandFor(c.suites)
+	if c.given != nil {
+		c.report.TestDir = c.given.Dir
 	}
 	if options.Remember != nil {
 		options.Remember.Load(diff.Tree)
@@ -126,6 +163,16 @@ func Run(ctx context.Context, options Options) (Report, error) {
 }
 
 func (c *checker) pullAll(ctx context.Context, work string) error {
+	if len(c.report.Pieces) == 0 {
+		return nil
+	}
+	included, err := c.change.Included(".worktreeinclude")
+	if err != nil {
+		return err
+	}
+	if c.copied, err = hashOf(c.change.Root, included); err != nil {
+		return err
+	}
 	boxes := make([]sandbox.Box, max(1, c.options.Workers))
 	for i := range boxes {
 		boxes[i] = sandbox.Box{Dir: filepath.Join(work, fmt.Sprintf("box%d", i))}
@@ -139,29 +186,17 @@ func (c *checker) pullAll(ctx context.Context, work string) error {
 		if c.pythons, err = boxes[i].LinkDependencies(c.change.Root); err != nil {
 			return err
 		}
+		if err := boxes[i].Copy(c.change.Root, included); err != nil {
+			return err
+		}
 	}
-	c.pythons = usedPythons(c.pythons, filepath.Join(c.change.Root, c.suite.Dir))
-
-	baseline, err := c.run(ctx, boxes[0], 15*time.Minute)
-	if err != nil {
+	if err := c.runSuites(ctx, boxes[0]); err != nil {
 		return err
 	}
-	c.update(func() {
-		c.report.BaseMillis = baseline.Took.Milliseconds()
-		if baseline.Outcome != suite.Passed {
-			c.report.Output = baseline.Tail
-		}
-	})
-	if baseline.Outcome != suite.Passed {
-		return ErrTestsFail
-	}
-	// A cold first run is slow, so this limit is generous for the warm ones.
-	c.limit = 3*baseline.Took + 10*time.Second
-
-	if len(c.report.Pieces) == 0 {
-		return nil
-	}
 	deadline := time.Now().Add(c.options.Budget)
+	if err := c.planQuick(ctx, boxes[0], deadline); err != nil {
+		return err
+	}
 	if err := c.pullFiles(ctx, boxes[0], deadline); err != nil {
 		return err
 	}
@@ -195,10 +230,24 @@ func usedPythons(environments []string, testDir string) []string {
 	return []string{nearest}
 }
 
-// run runs the tests in one sandbox.
-func (c *checker) run(ctx context.Context, box sandbox.Box, limit time.Duration) (suite.Result, error) {
-	tests := c.suite
-	paths, err := box.PythonPath(c.change.Root, c.pythons)
+// run runs suites in one sandbox until one of them does not pass.
+func (c *checker) run(ctx context.Context, box sandbox.Box, tests []runner) (suite.Result, error) {
+	var last suite.Result
+	var took time.Duration
+	for _, one := range tests {
+		result, err := c.runOne(ctx, box, one)
+		took += result.Took
+		last = result
+		last.Took = took
+		if err != nil || result.Outcome != suite.Passed {
+			return last, err
+		}
+	}
+	return last, nil
+}
+
+func (c *checker) runOne(ctx context.Context, box sandbox.Box, tests runner) (suite.Result, error) {
+	paths, err := box.PythonPath(c.change.Root, usedPythons(c.pythons, filepath.Join(c.change.Root, tests.Dir)))
 	if err != nil {
 		return suite.Result{}, err
 	}
@@ -206,19 +255,32 @@ func (c *checker) run(ctx context.Context, box sandbox.Box, limit time.Duration)
 		if own := os.Getenv("PYTHONPATH"); own != "" {
 			paths = append(paths, own)
 		}
-		tests.Env = []string{"PYTHONPATH=" + strings.Join(paths, string(os.PathListSeparator))}
+		tests.Env = append(slices.Clone(tests.Env), "PYTHONPATH="+strings.Join(paths, string(os.PathListSeparator)))
 	}
-	return tests.Run(ctx, box.Dir, limit)
+	return tests.Run(ctx, box.Dir, tests.limit)
+}
+
+// fullFor returns the suites that could notice any of these files.
+func (c *checker) fullFor(files []string) []runner {
+	var full []runner
+	for _, file := range files {
+		for _, tests := range c.plans[file].full {
+			if !slices.ContainsFunc(full, func(known runner) bool { return known.Command == tests.Command && known.Dir == tests.Dir }) {
+				full = append(full, tests)
+			}
+		}
+	}
+	return full
 }
 
 // pullTogether takes every piece of the named files out at once.
-func (c *checker) pullTogether(ctx context.Context, box sandbox.Box, names []string) (suite.Result, error) {
+func (c *checker) pullTogether(ctx context.Context, box sandbox.Box, tests []runner, names []string) (suite.Result, error) {
 	for _, name := range names {
 		if err := box.Write(name, before(c.files[name]), c.files[name].Mode); err != nil {
 			return suite.Result{}, err
 		}
 	}
-	result, err := c.run(ctx, box, c.limit)
+	result, err := c.run(ctx, box, tests)
 	for _, name := range names {
 		text := c.files[name].NewText
 		if restoreErr := box.Write(name, &text, c.files[name].Mode); restoreErr != nil {
@@ -241,7 +303,9 @@ func (c *checker) pullFiles(ctx context.Context, box sandbox.Box, deadline time.
 	if time.Now().After(deadline) {
 		return nil
 	}
-	all, err := c.pullTogether(ctx, box, names)
+	all, err := c.cached(plan{full: c.fullFor(names)}, c.contents(names), func(tests []runner) (suite.Result, error) {
+		return c.pullTogether(ctx, box, tests, names)
+	})
 	if err != nil {
 		return err
 	}
@@ -256,7 +320,9 @@ func (c *checker) pullFiles(ctx context.Context, box sandbox.Box, deadline time.
 		if time.Now().After(deadline) {
 			return nil
 		}
-		result, err := c.pullTogether(ctx, box, []string{name})
+		result, err := c.cached(c.plans[name], c.contents([]string{name}), func(tests []runner) (suite.Result, error) {
+			return c.pullTogether(ctx, box, tests, []string{name})
+		})
 		if err != nil {
 			return err
 		}
@@ -270,6 +336,39 @@ func (c *checker) pullFiles(ctx context.Context, box sandbox.Box, deadline time.
 		})
 	}
 	return nil
+}
+
+// contents names files together with what a pull puts in their place. The same
+// code has another answer when it is compared with another commit.
+func (c *checker) contents(names []string) string {
+	hash := sha256.New()
+	for _, name := range names {
+		old := "no file"
+		if text := before(c.files[name]); text != nil {
+			old = "file " + *text
+		}
+		fmt.Fprintf(hash, "%q %q\n", name, old)
+	}
+	return fmt.Sprintf("files %x", hash.Sum(nil))
+}
+
+// hashOf sums up files by name and content.
+func hashOf(root string, names []string) (string, error) {
+	if len(names) == 0 {
+		return "", nil
+	}
+	hash := sha256.New()
+	for _, name := range names {
+		raw, err := os.ReadFile(filepath.Join(root, name))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // a link that leads nowhere
+		}
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(hash, "%q %x\n", name, sha256.Sum256(raw))
+	}
+	return fmt.Sprintf("%x", hash.Sum(nil)), nil
 }
 
 // gather joins every piece of a file into one loose piece.
@@ -365,33 +464,62 @@ func (c *checker) pull(ctx context.Context, box sandbox.Box, index int) error {
 	c.mu.Unlock()
 	c.publish()
 
-	file := c.files[piece.File]
-	without := c.without(piece)
-	key := strings.Join([]string{c.suite.Command, c.suite.Dir, piece.Key, fmt.Sprint(piece.Line)}, "|")
-	result, known := suite.Result{}, false
-	if c.options.Remember != nil {
-		result, known = c.options.Remember.Get(key)
+	name := strings.Join([]string{piece.File, piece.Key, fmt.Sprint(piece.Line)}, "|")
+	result, err := c.cached(c.plans[piece.File], name, func(tests []runner) (suite.Result, error) {
+		return c.tryTwice(ctx, box, tests, piece)
+	})
+	if err != nil {
+		return err
 	}
-	if !known {
-		if err := box.Write(piece.File, without, file.Mode); err != nil {
-			return err
-		}
-		var err error
-		result, err = c.run(ctx, box, c.limit)
-		if restoreErr := box.Write(piece.File, &file.NewText, file.Mode); restoreErr != nil {
-			return restoreErr
-		}
-		if err != nil {
-			return err
-		}
-		// A slow machine can cause a timeout, so the next check tries again.
-		if c.options.Remember != nil && result.Outcome != suite.TimedOut {
-			if err := c.options.Remember.Put(c.change.Tree, key, result); err != nil {
-				return err
-			}
-		}
-	}
+	c.judge(index, result)
+	return nil
+}
 
+// keyFor names a result. Everything that can change it is in the key or in the
+// tree that results are kept for.
+func (c *checker) keyFor(plan plan, name string) string {
+	return strings.Join([]string{"3", c.copied, plan.key(), name}, "|")
+}
+
+// cached answers from an earlier check of the same code, or pulls. A failure in the quick tests is final. A pass has to be repeated by the full
+// tests, for this pull alone: two edits that need each other could pass
+// together, although neither can go without the other.
+func (c *checker) cached(plan plan, name string, pull func([]runner) (suite.Result, error)) (suite.Result, error) {
+	key := c.keyFor(plan, name)
+	if c.options.Remember != nil {
+		if result, known := c.options.Remember.Get(key); known {
+			return result, nil
+		}
+	}
+	if len(plan.quick) > 0 {
+		result, err := pull(plan.quick)
+		if err != nil {
+			return result, err
+		}
+		if result.Outcome != suite.Passed {
+			return result, c.remember(key, result)
+		}
+	}
+	result, err := pull(plan.full)
+	if err != nil {
+		return result, err
+	}
+	return result, c.remember(key, result)
+}
+
+// remember keeps a result for the next check. A timeout or two different
+// answers can come from a busy machine, so the next check tries those again.
+func (c *checker) remember(key string, result suite.Result) error {
+	if c.options.Remember == nil || result.Outcome == suite.TimedOut || result.Outcome == suite.Unclear {
+		return nil
+	}
+	c.mu.Lock()
+	c.report.Learned++
+	c.mu.Unlock()
+	return c.options.Remember.Put(c.change.Tree, key, result)
+}
+
+func (c *checker) judge(index int, result suite.Result) {
 	c.update(func() {
 		target := &c.report.Pieces[index]
 		target.Millis = result.Took.Milliseconds()
@@ -401,6 +529,8 @@ func (c *checker) pull(ctx context.Context, box sandbox.Box, index int) error {
 			target.Verdict = Loose
 		case suite.Broken:
 			target.Verdict = Stuck
+		case suite.Unclear:
+			target.Verdict = Unclear
 		case suite.TimedOut:
 			target.Verdict, target.Note = Held, "the tests hang without it"
 		case suite.Failed:
@@ -410,11 +540,45 @@ func (c *checker) pull(ctx context.Context, box sandbox.Box, index int) error {
 			}
 		}
 	})
-	return nil
 }
 
-// without returns the file's text with one piece out, or nil when the piece
-// is a whole new file.
+// tryTwice pulls a piece, and pulls it again when one shaky test could be the
+// only reason it looks held.
+func (c *checker) tryTwice(ctx context.Context, box sandbox.Box, tests []runner, piece Piece) (suite.Result, error) {
+	first, err := c.takeOut(ctx, box, tests, piece)
+	isShaky := first.Outcome == suite.TimedOut || first.Outcome == suite.Failed && len(first.Tests) < 2
+	if err != nil || !isShaky {
+		return first, err
+	}
+	second, err := c.takeOut(ctx, box, tests, piece)
+	if err != nil {
+		return second, err
+	}
+	// A crash stops every test and blames whichever was running, so two
+	// failures agree even when they name different tests.
+	if second.Outcome != first.Outcome {
+		first.Outcome, first.Tests = suite.Unclear, nil
+		return first, nil
+	}
+	first.Tests = union(first.Tests, second.Tests)
+	return first, nil
+}
+
+// takeOut runs tests with one piece gone, and puts it back.
+func (c *checker) takeOut(ctx context.Context, box sandbox.Box, tests []runner, piece Piece) (suite.Result, error) {
+	file := c.files[piece.File]
+	if err := box.Write(piece.File, c.without(piece), file.Mode); err != nil {
+		return suite.Result{}, err
+	}
+	result, err := c.run(ctx, box, tests)
+	if restoreErr := box.Write(piece.File, &file.NewText, file.Mode); restoreErr != nil {
+		return result, restoreErr
+	}
+	return result, err
+}
+
+// without returns a file's text with a piece out, or nil when that is the
+// whole of a new file.
 func (c *checker) without(piece Piece) *string {
 	if piece.Whole {
 		return nil

@@ -1,4 +1,5 @@
-export type Verdict = 'waiting' | 'held' | 'loose' | 'stuck' | 'untried'
+export type Verdict =
+  'waiting' | 'held' | 'loose' | 'stuck' | 'untried' | 'unclear'
 
 export type Choice = 'test' | 'fine' | 'out'
 

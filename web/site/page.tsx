@@ -40,9 +40,10 @@ export const Page = () => (
       <Section title="A green tick isn’t proof">
         <div className="grid gap-5 text-lg">
           <p>
-            <strong>Know where to look.</strong> Every test passed on the change
-            above. Even so, 15 of its 27 pieces can each be deleted and nothing
-            fails. Read those first.
+            <strong>Find the crash nobody tested.</strong> Every test passed on
+            the change above. Yet 15 of its 27 pieces can each be deleted and
+            nothing fails. One of them is all that stops a crash when you open
+            an empty folder and press the right arrow.
           </p>
           <p>
             <strong>Catch what coverage misses.</strong> A coverage report marks
@@ -141,6 +142,37 @@ by TestAddDoesNotRepeatPendingDirectoryRead,
 TestAddOpensInTerminalFileBrowser`}</Terminal>
             <figcaption className="mt-3 text-muted">
               From a real run. Codex wrote two tests in 86 seconds.
+            </figcaption>
+          </figure>
+        </Step>
+        <Step
+          title="4. Make it automatic"
+          text={
+            <>
+              Run{' '}
+              <code className="font-mono text-base">teeter watch claude</code>{' '}
+              and it checks each time your agent says it’s done. It can also
+              comment on pull requests.{' '}
+              <a
+                href={`${repo}#when-your-agent-says-its-done`}
+                className={link}
+              >
+                Set it up
+              </a>
+            </>
+          }
+        >
+          <figure className="min-w-0">
+            <Terminal>{`CODEX   All tests passed. Only cart.js changed.
+
+TEETER  Every test still passes without
+        your change to cart.js.
+
+CODEX   The existing suite covers neither
+        negative quantities nor rounding.`}</Terminal>
+            <figcaption className="mt-3 text-muted">
+              From a real run. Codex’s words are quoted, and Teeter’s are
+              shortened.
             </figcaption>
           </figure>
         </Step>

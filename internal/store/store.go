@@ -134,6 +134,25 @@ func (s *Store) SaveDecisions(decisions map[string]Decision) error {
 	return s.write("decisions.json", decisions)
 }
 
+// Told is what an agent has already heard from its Stop hook.
+type Told struct {
+	Version string        `json:"version"` // the code and folder of the last finished check
+	Pieces  []check.Piece `json:"pieces"`
+}
+
+// Told returns what the agent has heard so far.
+func (s *Store) Told() (Told, error) {
+	told := Told{}
+	err := s.read("told.json", &told)
+	if errors.Is(err, fs.ErrNotExist) {
+		err = nil
+	}
+	return told, err
+}
+
+// SaveTold replaces what the agent has heard.
+func (s *Store) SaveTold(told Told) error { return s.write("told.json", told) }
+
 // Stamp changes whenever the report or a decision is saved.
 func (s *Store) Stamp() string {
 	stamp := ""

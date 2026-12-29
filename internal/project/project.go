@@ -209,6 +209,19 @@ func overlaps(a, b check.Piece) bool {
 	return false
 }
 
+// Covers reports whether every edit of a piece is part of an earlier piece.
+func Covers(earlier, piece check.Piece) bool {
+	if earlier.File != piece.File {
+		return false
+	}
+	for _, part := range piece.Parts() {
+		if !slices.ContainsFunc(earlier.Parts(), func(known check.Part) bool { return contains(known, part) }) {
+			return false
+		}
+	}
+	return true
+}
+
 // contains compares the lines next to an edit as well, because a short line
 // such as "return nil" can appear many times in one file.
 func contains(outer, inner check.Part) bool {

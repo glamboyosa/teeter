@@ -31,6 +31,8 @@ export const verdictText = (piece: Piece): string => {
       return 'This will not build without it, so the tests had no say.'
     case 'untried':
       return 'Not checked. Time ran out first.'
+    case 'unclear':
+      return 'The tests gave two different answers without this. One of them is unreliable.'
     case 'waiting':
       return 'Not checked yet.'
   }
