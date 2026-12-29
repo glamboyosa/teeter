@@ -111,7 +111,7 @@ jobs:
         with:
           fetch-depth: 0
       # Install what your tests need here.
-      - uses: glamboyosa/teeter@v0.2.0
+      - uses: glamboyosa/teeter@v0.3.0
         with:
           test: npm test
 ```
@@ -156,7 +156,7 @@ List them in `.teeterignore` at the top of the repository. It works like `.gitig
 
 A check runs your tests many times, so it takes as long as they do. On a server with two cores:
 
-| Change | v0.2.0 | Now |
+| Change | v0.2.0 | v0.3.0 |
 | --- | --- | --- |
 | 614 added lines, Jest, 345 tests | 271 s | 177 s |
 | 108 added lines, Go | 45 s | 30 s |
