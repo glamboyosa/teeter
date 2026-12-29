@@ -192,3 +192,13 @@ func TestNoticesThatNothingRan(t *testing.T) {
 		}
 	}
 }
+
+func TestTeetersOwnSettingsStayOutOfTheTests(t *testing.T) {
+	t.Setenv("TEETER_LINK_BASE", "https://example.com")
+	t.Setenv("GIT_DIR", "/elsewhere")
+	t.Setenv("SHOP", "open")
+	result, err := Suite{Command: `[ -z "$TEETER_LINK_BASE$GIT_DIR" ] && [ "$SHOP" = open ]`}.Run(context.Background(), t.TempDir(), time.Minute)
+	if err != nil || result.Outcome != Passed {
+		t.Errorf("got %v, %v", result, err)
+	}
+}

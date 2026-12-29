@@ -195,6 +195,7 @@ func TestHookGoesOnUntilItGetsNoFurther(t *testing.T) {
 }
 
 func TestLongReportsAreFolded(t *testing.T) {
+	t.Setenv("TEETER_LINK_BASE", "")
 	report := check.Report{}
 	for range 7 {
 		report.Pieces = append(report.Pieces, check.Piece{File: "a.go", Verdict: check.Loose})

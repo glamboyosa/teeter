@@ -246,11 +246,12 @@ func (s Suite) Run(ctx context.Context, root string, limit time.Duration) (Resul
 }
 
 // cleanEnv drops variables that would make git commands in tests act on the
-// user's repository instead of the sandbox.
+// user's repository instead of the sandbox, and the one the GitHub Action sets
+// for Teeter itself.
 func cleanEnv() []string {
 	var env []string
 	for _, pair := range os.Environ() {
-		if !strings.HasPrefix(pair, "GIT_") {
+		if !strings.HasPrefix(pair, "GIT_") && !strings.HasPrefix(pair, "TEETER_LINK_BASE=") {
 			env = append(env, pair)
 		}
 	}
