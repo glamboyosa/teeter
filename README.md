@@ -22,6 +22,8 @@ curl -fsSL https://teeter.glamboyosa.xyz/install.sh | sh
 
 This downloads the [latest release](https://github.com/glamboyosa/teeter/releases), checks its checksum, and puts one file in `~/.local/bin/teeter`. The web app is inside it. Run it again to update.
 
+Releases after v0.3.0 are signed with a record of the commit and job that built them. To check a download: `gh attestation verify teeter_linux_amd64.tar.gz --repo glamboyosa/teeter`.
+
 To have your agent do it, say: "Read https://teeter.glamboyosa.xyz/agents.md and set up Teeter in this project."
 
 With Go 1.27 or newer:
@@ -71,6 +73,22 @@ teeter connect claude
 ```
 
 This also works for `codex` and `opencode`. The agent gets three tools: `check_change`, `check_result` and `requested_tests`. A request counts as covered only when a new check sees a test fail without that piece. The agent cannot mark it done.
+
+If Teeter picks the wrong test command, run `teeter --test "make test"` in that folder once. The agent's checks of that folder use yours from then on. `teeter --test ""` forgets it.
+
+<details>
+<summary>What a tricked agent can and cannot do</summary>
+
+An agent can read something hostile and act on it. So:
+
+- **Its Teeter tools take no command.** The command comes from the project, or from `teeter --test` in a terminal. An agent that may use your terminal can run that too, like any other command.
+- **It can only check projects inside the repository or folder it started in.** Links and Git settings that move a project outside are refused. History that a repository borrows from another one is not checked.
+- **It sees hidden characters as codes**, such as `\u{202e}`. Test output is marked as output on every line.
+- **There is no port.** The agent starts Teeter and talks to it directly.
+
+Teeter is not a sandbox. A check runs your project's tests with your user's access, as `npm test` does. An agent that can edit your files can change what those tests do, so allowing `check_change` without asking allows that code to run. Do not connect it to an agent that works on code you would not run yourself.
+
+</details>
 
 Start a new agent session after connecting. To hand over the tests you asked for, say: "Write the tests I asked for in Teeter."
 
@@ -170,8 +188,8 @@ A check runs your tests many times, so it takes as long as they do. On a server 
 
 - **Your repository:** nothing, until you choose "Take it out". Checks run in temporary copies, which are deleted afterwards. Folders such as `node_modules` and `.venv` are linked, not copied, so a test that writes inside an installed package writes to yours. Files listed in `.worktreeinclude` are copied.
 - **Your test command:** it runs many times, with your user's access. If your tests write to a shared database or call a paid service, every pull does too, and several copies can write at once unless you pass `--workers 1`. Use `--test` to pick a safe subset.
-- **`~/.local/state/teeter`:** reports, decisions and earlier results for each project, including the code of the pieces. `$XDG_STATE_HOME` and `$TEETER_HOME` move it.
-- **Agent settings:** `connect` runs the agent's own `mcp add` command. `watch` edits the agent's settings file in the project. A connected agent can choose the test command that Teeter runs.
+- **`~/.local/state/teeter`:** reports, decisions, earlier results and the last `--test` command for each project, including the code of the pieces. `$XDG_STATE_HOME` and `$TEETER_HOME` move it.
+- **Agent settings:** `connect` runs the agent's own `mcp add` command. `watch` edits the agent's settings file in the project.
 - **Network:** Teeter sends nothing anywhere. `teeter open` listens on `127.0.0.1` and needs the key in the printed address. `--host` lets other devices in over plain HTTP, so use it only on a network you trust.
 
 To remove it:

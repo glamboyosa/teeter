@@ -134,6 +134,40 @@ func (s *Store) SaveDecisions(decisions map[string]Decision) error {
 	return s.write("decisions.json", decisions)
 }
 
+// KeepCommand remembers the test command a person gave for a folder. An empty
+// one forgets it. Only call it for a person: agents get to run this command.
+func (s *Store) KeepCommand(dir, command string) error {
+	commands, err := s.commands()
+	if err != nil || commands[realPath(dir)] == command {
+		return err
+	}
+	commands[realPath(dir)] = command
+	return s.write("commands.json", commands)
+}
+
+// Command returns the test command a person gave for a folder, or "".
+func (s *Store) Command(dir string) (string, error) {
+	commands, err := s.commands()
+	return commands[realPath(dir)], err
+}
+
+func (s *Store) commands() (map[string]string, error) {
+	commands := map[string]string{}
+	err := s.read("commands.json", &commands)
+	if errors.Is(err, fs.ErrNotExist) {
+		return commands, nil
+	}
+	return commands, err
+}
+
+// realPath gives a folder one name, however a person or an agent got there.
+func realPath(dir string) string {
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		return real
+	}
+	return dir
+}
+
 // Told is what an agent has already heard from its Stop hook.
 type Told struct {
 	Version string        `json:"version"` // the code and folder of the last finished check

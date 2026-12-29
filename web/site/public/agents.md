@@ -52,6 +52,8 @@ The tools appear in your next session. Tell the user to start a new one. Until t
 | `check_result`    | Read the result of a check that is still running       |
 | `requested_tests` | Read the tests the user asked for                      |
 
+The tools only reach projects inside the repository or folder you started in. They take no test command: if Teeter picks the wrong one, ask the user to run `teeter --test "make test"` in that folder once, and later checks of it use that.
+
 ## 4. Run a first check
 
 From the project folder:
@@ -64,7 +66,7 @@ If time runs out, run it again. It carries on where it stopped.
 
 This checks everything since the branch left `main`, plus uncommitted work. If there is nothing there, it checks the last commit. To check something else, name it: `teeter abc123` or `teeter main...HEAD`.
 
-If the tests fail because an ignored file such as `.env` is missing, ask the user whether you may list it in `.worktreeinclude`. If Teeter picks the wrong test command, name it: `teeter --test "make test"`. If the tests write to a shared database, add `--workers 1`, because Teeter can run several copies of them at once. For output you can parse, add `--json`.
+If the tests fail because an ignored file such as `.env` is missing, ask the user whether you may list it in `.worktreeinclude`. If Teeter picks the wrong test command, ask the user which one to use, then name it: `teeter --test "make test"`. Teeter remembers it for that folder, and later checks by its tools use it. If the tests write to a shared database, add `--workers 1`, because Teeter can run several copies of them at once. For output you can parse, add `--json`.
 
 ## 5. Act on loose pieces
 

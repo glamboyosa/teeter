@@ -22,6 +22,7 @@ import (
 	"github.com/glamboyosa/teeter/internal/change"
 	"github.com/glamboyosa/teeter/internal/check"
 	"github.com/glamboyosa/teeter/internal/mcpserver"
+	"github.com/glamboyosa/teeter/internal/plain"
 	"github.com/glamboyosa/teeter/internal/project"
 	"github.com/glamboyosa/teeter/internal/server"
 	"github.com/glamboyosa/teeter/web"
@@ -92,7 +93,7 @@ func run(ctx context.Context, args []string) error {
 	case "open":
 		return open(ctx, args[1:])
 	case "mcp":
-		return mcpserver.Serve(ctx, ".", version(), project.Settings{Budget: defaultBudget})
+		return mcpserver.Serve(ctx, ".", version(), project.Settings{Budget: defaultBudget, Repeats: true})
 	case "connect", "disconnect":
 		return connect(command, args[1:])
 	case "watch", "unwatch":
@@ -158,6 +159,16 @@ func checkChange(ctx context.Context, args []string) error {
 		return err
 	}
 
+	// Only a --test on this line changes it, and --test "" forgets it.
+	flags.Visit(func(given *flag.Flag) {
+		if given.Name == "test" {
+			err = found.Store.KeepCommand(found.Dir, settings.Command)
+		}
+	})
+	if err != nil {
+		return err
+	}
+
 	var app *address
 	if *inBrowser {
 		if app, err = serve(ctx, found, settings, "127.0.0.1", 0); err != nil {
@@ -170,8 +181,8 @@ func checkChange(ctx context.Context, args []string) error {
 	report, err := found.Check(ctx, settings, screen.progress)
 	screen.clear()
 	if errors.Is(err, check.ErrTestsFail) {
-		fmt.Fprintf(os.Stderr, "%s\n\n", indent(report.Output))
-		err = fmt.Errorf("%w. Command: %s\nTests run in a copy without ignored files. If they need one, such as .env, list it in .worktreeinclude", err, report.Command)
+		fmt.Fprintf(os.Stderr, "%s\n\n", indent(plain.Text(report.Output)))
+		err = fmt.Errorf("%w. Command: %s\nTests run in a copy without ignored files. If they need one, such as .env, list it in .worktreeinclude", err, plain.Line(report.Command))
 	}
 	if errors.Is(err, change.ErrNoChange) && settings.Range != "" && !*asJSON {
 		err = nil // a range can leave this folder alone

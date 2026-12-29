@@ -59,7 +59,7 @@ var ErrNoChange = errors.New("no change to check: the working tree is clean and 
 
 // Read resolves spec from dir. Objects it has to create go into objectDir.
 func Read(dir string, spec Spec, objectDir string) (*Change, error) {
-	top, err := run(dir, nil, "git", "rev-parse", "--show-toplevel", "--show-prefix")
+	top, err := run(dir, nil, "rev-parse", "--show-toplevel", "--show-prefix")
 	if err != nil {
 		return nil, fmt.Errorf("%s is not inside a git repository", dir)
 	}
@@ -69,7 +69,7 @@ func Read(dir string, spec Spec, objectDir string) (*Change, error) {
 		c.Dir = strings.TrimSuffix(lines[1], "/")
 	}
 
-	objects, err := run(c.Root, nil, "git", "rev-parse", "--path-format=absolute", "--git-path", "objects")
+	objects, err := run(c.Root, nil, "rev-parse", "--path-format=absolute", "--git-path", "objects")
 	if err != nil {
 		return nil, err
 	}
@@ -221,13 +221,13 @@ func (c *Change) resolveRange(spec string) (string, error) {
 // object. The index and objects both live outside the user's .git folder.
 func (c *Change) snapshot(index string) (string, error) {
 	env := append([]string{"GIT_INDEX_FILE=" + index}, c.env...)
-	if _, err := run(c.Root, env, "git", "read-tree", "HEAD"); err != nil {
+	if _, err := run(c.Root, env, "read-tree", "HEAD"); err != nil {
 		return "", err
 	}
-	if _, err := run(c.Root, env, "git", "add", "-A", "--", "."); err != nil {
+	if _, err := run(c.Root, env, "add", "-A", "--", "."); err != nil {
 		return "", err
 	}
-	out, err := run(c.Root, env, "git", "write-tree")
+	out, err := run(c.Root, env, "write-tree")
 	return strings.TrimSpace(out), err
 }
 
@@ -239,7 +239,7 @@ func (c *Change) readFiles(base string) error {
 	if c.Dir != "" {
 		args = append(args, "--", c.Dir)
 	}
-	out, err := run(c.Root, c.env, "git", args...)
+	out, err := run(c.Root, c.env, args...)
 	if err != nil {
 		return err
 	}
@@ -266,7 +266,7 @@ func (c *Change) readFiles(base string) error {
 			file.Skip = "deleted file"
 		}
 		if file.Skip == "" {
-			if file.NewText, err = run(c.Root, c.env, "git", "cat-file", "blob", c.Tree+":"+file.Path); err != nil {
+			if file.NewText, err = run(c.Root, c.env, "cat-file", "blob", c.Tree+":"+file.Path); err != nil {
 				return err
 			}
 			// Pieces are saved as JSON, which cannot hold other encodings.
@@ -281,7 +281,7 @@ func (c *Change) readFiles(base string) error {
 
 // modes returns the git mode of every file on the new side.
 func (c *Change) modes() (map[string]string, error) {
-	out, err := run(c.Root, c.env, "git", "ls-tree", "-r", "-z", c.Tree)
+	out, err := run(c.Root, c.env, "ls-tree", "-r", "-z", c.Tree)
 	if err != nil {
 		return nil, err
 	}
@@ -360,26 +360,33 @@ func (c *Change) Checkout(dir string) error {
 	index := filepath.Join(filepath.Dir(dir), filepath.Base(dir)+".index")
 	defer os.Remove(index)
 	env := append([]string{"GIT_INDEX_FILE=" + index}, c.env...)
-	if _, err := run(c.Root, env, "git", "read-tree", c.Tree); err != nil {
+	if _, err := run(c.Root, env, "read-tree", c.Tree); err != nil {
 		return err
 	}
-	_, err := run(c.Root, env, "git", "checkout-index", "-a", "-f", "--prefix="+dir+"/")
+	_, err := run(c.Root, env, "checkout-index", "-a", "-f", "--prefix="+dir+"/")
 	return err
 }
 
 func (c *Change) git(args ...string) (string, error) {
-	out, err := run(c.Root, c.env, "git", args...)
+	out, err := run(c.Root, c.env, args...)
 	return strings.TrimSpace(out), err
 }
 
-func run(dir string, env []string, name string, args ...string) (string, error) {
-	cmd := exec.Command(name, args...)
+// Git prepares a git command that ignores settings which would run a program
+// of the repository's choice. A clone can bring such settings along in a bare
+// repository that is committed as ordinary files.
+func Git(args ...string) *exec.Cmd {
+	return exec.Command("git", append([]string{"-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "safe.bareRepository=explicit"}, args...)...)
+}
+
+func run(dir string, env []string, args ...string) (string, error) {
+	cmd := Git(args...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), env...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("%s %s: %w: %s", name, args[0], err, strings.TrimSpace(stderr.String()))
+		return "", fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
 	}
 	return stdout.String(), nil
 }
@@ -419,7 +426,7 @@ func (c *Change) Ignored(name string) (map[string]bool, error) {
 		return nil, err
 	}
 	defer os.RemoveAll(empty)
-	if _, err := run(empty, nil, "git", "init", "-q"); err != nil {
+	if _, err := run(empty, nil, "init", "-q"); err != nil {
 		return nil, err
 	}
 	if err := os.WriteFile(filepath.Join(empty, ".gitignore"), patterns, 0o644); err != nil {
@@ -429,7 +436,7 @@ func (c *Change) Ignored(name string) (map[string]bool, error) {
 	for _, file := range c.Files {
 		paths.WriteString(file.Path + "\x00")
 	}
-	cmd := exec.Command("git", "-c", "core.excludesFile=/dev/null", "check-ignore", "--no-index", "-z", "--stdin")
+	cmd := Git("-c", "core.excludesFile=/dev/null", "check-ignore", "--no-index", "-z", "--stdin")
 	cmd.Dir = empty
 	cmd.Stdin = strings.NewReader(paths.String())
 	out, err := cmd.Output()
@@ -450,7 +457,7 @@ func (c *Change) Included(name string) ([]string, error) {
 	if _, err := os.Stat(list); errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
-	out, err := run(c.Root, c.env, "git", "ls-files", "--others", "--ignored", "--exclude-from="+list, "-z")
+	out, err := run(c.Root, c.env, "ls-files", "--others", "--ignored", "--exclude-from="+list, "-z")
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", name, err)
 	}
