@@ -88,6 +88,7 @@ type Report struct {
 	Tree       string     `json:"tree"`
 	Command    string     `json:"command"`
 	IsGiven    bool       `json:"isGiven"` // a person named the command
+	IsAlone    bool       `json:"isAlone"` // the tests cannot run in two copies at once
 	TestDir    string     `json:"testDir"` // folder a given command runs in, from Root
 	State      State      `json:"state"`
 	Problem    string     `json:"problem,omitempty"`

@@ -62,7 +62,10 @@ func (r Repo) Commit(message string) {
 // Git runs git and returns what it printed.
 func (r Repo) Git(args ...string) string {
 	r.t.Helper()
-	cmd := exec.Command("git", append([]string{"-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"}, args...)...)
+	// Newer versions of git tidy up in the background after a commit. Their lock
+	// file comes and goes while a test looks at the folder.
+	settings := []string{"-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "-c", "maintenance.auto=false"}
+	cmd := exec.Command("git", append(settings, args...)...)
 	cmd.Dir = r.Dir
 	out, err := cmd.CombinedOutput()
 	if err != nil {

@@ -199,3 +199,20 @@ func TestADeadCheckIsNotShownAsRunning(t *testing.T) {
 		t.Errorf("report %+v, err %v", report, err)
 	}
 }
+
+func TestRemembersThatTheTestsCannotShare(t *testing.T) {
+	t.Setenv("TEETER_HOME", t.TempDir())
+	repo := testrepo.New(t, map[string]string{"a.sh": "a=1\n", "run.sh": "true\n"})
+	repo.Write(map[string]string{"a.sh": "a=2\n"})
+	found, err := project.Open(repo.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := found.Store.SaveReport(check.Report{IsAlone: true}); err != nil {
+		t.Fatal(err)
+	}
+	report, err := found.Check(context.Background(), project.Settings{Command: "sh run.sh", Budget: time.Minute}, nil)
+	if err != nil || !report.IsAlone {
+		t.Errorf("got %v, %v", report.IsAlone, err)
+	}
+}

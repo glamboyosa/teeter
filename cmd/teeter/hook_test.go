@@ -163,11 +163,18 @@ func TestStrictWantsAnAnswerForEverything(t *testing.T) {
 func TestHookGoesOnUntilItGetsNoFurther(t *testing.T) {
 	t.Setenv("TEETER_HOME", t.TempDir())
 	before := hookLimit
-	hookLimit = 1500 * time.Millisecond
+	// Room for the first run and two pulls of 1.3 seconds, but not for all three.
+	hookLimit = 5 * time.Second
 	t.Cleanup(func() { hookLimit = before })
+	// On a busy machine, the real npm can take the whole limit to start.
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "npm"), []byte("#!/bin/sh\nexec sh tests/run.sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	repo := testrepo.New(t, map[string]string{
 		"package.json": `{"scripts":{"test":"sh tests/run.sh"}}`,
-		"tests/run.sh": "sleep 0.4\n",
+		"tests/run.sh": "sleep 1.3\n",
 		"a.sh":         "a=1\n",
 		"b.sh":         "b=1\n",
 	})
@@ -185,7 +192,7 @@ func TestHookGoesOnUntilItGetsNoFurther(t *testing.T) {
 	}
 
 	// Tests that never fit are reported once.
-	repo.Write(map[string]string{"tests/run.sh": "sleep 3\n"})
+	repo.Write(map[string]string{"tests/run.sh": "sleep 6\n"})
 	if reply := stop(t, repo.Dir, false); !strings.Contains(reply["systemMessage"], "too slow") {
 		t.Errorf("got %v", reply)
 	}

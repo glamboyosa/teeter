@@ -111,12 +111,20 @@ jobs:
         with:
           fetch-depth: 0
       # Install what your tests need here.
-      - uses: glamboyosa/teeter@v0.2.0
+      - uses: glamboyosa/teeter@v0.3.0
         with:
           test: npm test
 ```
 
-Leave `test` out if Teeter finds your test command by itself. Set `strict: true` to fail the job when a piece is loose. On pull requests from forks, GitHub does not let it comment, so the report is in the job summary.
+Leave `test` out if Teeter finds your test command by itself. Set `strict: true` to fail the job when a piece is loose, and `workers: 1` if your tests share a database. On pull requests from forks, GitHub does not let it comment, so the report is in the job summary.
+
+### With local CI
+
+If you run CI on your own machine, add Teeter as a step. With [gh signoff](https://github.com/basecamp/gh-signoff), the pull request only turns green when the tests pass and no piece is loose:
+
+```bash
+npm test && teeter --strict && gh signoff
+```
 
 ### Several projects in one repository
 
@@ -136,7 +144,7 @@ List them in `.teeterignore` at the top of the repository. It works like `.gitig
 | --- | --- |
 | `--test "make test"` | Test command, when the usual one is wrong |
 | `--budget 5m` | Time to spend pulling pieces. The default is 3 minutes |
-| `--workers 2` | Copies to test side by side. The default is 1 |
+| `--workers 1` | Copies to test side by side. By default, Teeter picks a number that fits your cores and memory |
 | `--strict` | Exit with 1 if any piece is loose, or 2 if some have no answer |
 | `--json` | Print the report as JSON |
 | `--markdown` | Print the report for a pull request comment |
@@ -144,10 +152,24 @@ List them in `.teeterignore` at the top of the repository. It works like `.gitig
 
 `teeter open` also takes `--port`, `--host` and `--no-browser`.
 
+## Speed
+
+A check runs your tests many times, so it takes as long as they do. On a server with two cores:
+
+| Change | v0.2.0 | v0.3.0 |
+| --- | --- | --- |
+| 614 added lines, Jest, 345 tests | 271 s | 177 s |
+| 108 added lines, Go | 45 s | 30 s |
+
+- The copy is in the same place each time, so your test runner's caches stay warm.
+- For Jest, Vitest, pytest and Go, a few tests that are likely to notice go first. A piece is only loose after all tests pass without it.
+- Several copies run at once if your cores and memory allow it. Small changes and suites slower than about 20 seconds stay with one. Your tests have to pass in all of them at the same moment first. If they fail, Teeter stays with one copy in this project. If they share a database, use `--workers 1` from the start.
+- Results are kept, so a check that ran out of time goes on where it stopped.
+
 ## What it touches
 
-- **Your repository:** nothing, until you choose "Take it out". Checks run in a temporary copy, which is deleted afterwards. Folders such as `node_modules` and `.venv` are linked, not copied, so a test that writes inside an installed package writes to yours. Files listed in `.worktreeinclude` are copied.
-- **Your test command:** it runs many times, with your user's access. If your tests write to a shared database or call a paid service, every pull does too. Use `--test` to pick a safe subset.
+- **Your repository:** nothing, until you choose "Take it out". Checks run in temporary copies, which are deleted afterwards. Folders such as `node_modules` and `.venv` are linked, not copied, so a test that writes inside an installed package writes to yours. Files listed in `.worktreeinclude` are copied.
+- **Your test command:** it runs many times, with your user's access. If your tests write to a shared database or call a paid service, every pull does too, and several copies can write at once unless you pass `--workers 1`. Use `--test` to pick a safe subset.
 - **`~/.local/state/teeter`:** reports, decisions and earlier results for each project, including the code of the pieces. `$XDG_STATE_HOME` and `$TEETER_HOME` move it.
 - **Agent settings:** `connect` runs the agent's own `mcp add` command. `watch` edits the agent's settings file in the project. A connected agent can choose the test command that Teeter runs.
 - **Network:** Teeter sends nothing anywhere. `teeter open` listens on `127.0.0.1` and needs the key in the printed address. `--host` lets other devices in over plain HTTP, so use it only on a network you trust.

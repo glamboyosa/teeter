@@ -202,3 +202,51 @@ func TestTeetersOwnSettingsStayOutOfTheTests(t *testing.T) {
 		t.Errorf("got %v, %v", result, err)
 	}
 }
+
+func TestNamesTheFilesThatFailed(t *testing.T) {
+	for output, want := range map[string][]string{
+		" FAIL  src/cart.test.ts > total > adds tax\n FAIL  src/cart.test.ts > ship": {"src/cart.test.ts"},
+		" FAIL  |unit| src/cart.test.tsx > total":                                    {"src/cart.test.tsx"},
+		"FAIL src/a.test.js (5.2 s)\nFAIL src/b.test.js":                             {"src/a.test.js", "src/b.test.js"},
+		"FAILED tests/test_cart.py::test_total - assert 1 == 2":                      {"tests/test_cart.py"},
+		"PASS src/a.test.js\nnot ok 1 - total":                                       nil,
+	} {
+		if got := failingFiles(output); !slices.Equal(got, want) {
+			t.Errorf("%q: got %q, want %q", output, got, want)
+		}
+	}
+}
+
+func TestOnlyRunsOneFile(t *testing.T) {
+	root := t.TempDir()
+	for name, text := range map[string]string{"package.json": `{"scripts":{"test":"jest --ci"}}`, "it's.test.js": "", "test_a.py": ""} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct{ command, file, want string }{
+		{"npm test", "it's.test.js", `jest --ci --runTestsByPath 'it'\''s.test.js'`},
+		{"npm test", "gone.test.js", ""},
+		{"make test", "it's.test.js", ""},
+		{"python3 -m pytest -q", "test_a.py", "python3 -m pytest -q 'test_a.py'"},
+	} {
+		if got, ok := (Suite{Command: c.command}).Only(root, c.file); got.Command != c.want || ok != (c.want != "") {
+			t.Errorf("%s: got %q, want %q", c.command, got.Command, c.want)
+		}
+	}
+}
+
+func TestGoResultsBelongToOneCheck(t *testing.T) {
+	suite, now := Suite{Command: "go test ./..."}, time.Unix(1, 5)
+	if got := suite.Private(now).Command; got != "go test -timeout=10m0.000000005s ./..." {
+		t.Errorf("got %q", got)
+	}
+	if got := suite.Fresh("shop/a", "shop/b").Command; got != "go test -count=1 shop/a shop/b" {
+		t.Errorf("got %q", got)
+	}
+	for _, command := range []string{"go test -timeout 1m ./...", "npm test"} {
+		if got := (Suite{Command: command}).Private(now).Command; got != command {
+			t.Errorf("got %q", got)
+		}
+	}
+}

@@ -114,6 +114,86 @@ func TestAFinishedCheckIsRememberedAndAnUnclearOneIsNot(t *testing.T) {
 	}
 }
 
+// The linker leaves Foo out of the test, so its binary stays the same, although
+// the test starts a tool that uses Foo.
+func TestAGoFunctionThatOnlyAStartedProgramUses(t *testing.T) {
+	repo := testrepo.New(t, map[string]string{
+		"go.mod":       "module shop\n\ngo 1.21\n",
+		"lib/lib.go":   "package lib\n\nfunc Bar() int { return 1 }\n\nfunc Foo() string {\n\treturn \"\"\n}\n\nfunc Idle() {\n\tprintln(1)\n\tprintln(1)\n}\n",
+		"tool/main.go": "package main\n\nimport \"shop/lib\"\n\nfunc main() { println(lib.Foo()) }\n",
+		"shop_test.go": `package shop
+
+import (
+	"os/exec"
+	"strings"
+	"testing"
+
+	"shop/lib"
+)
+
+func TestTool(t *testing.T) {
+	out, _ := exec.Command("go", "run", "./tool").CombinedOutput()
+	if lib.Bar() != 1 || !strings.Contains(string(out), "hi") {
+		t.Fatal(string(out))
+	}
+}
+`,
+	})
+	repo.Write(map[string]string{"lib/lib.go": strings.NewReplacer(`return ""`, `return "hi"`, "println(1)", "println(2)").Replace(repo.Read("lib/lib.go"))})
+	report := auto(t, repo.Dir)
+	if want := []string{`held return "hi"`, `loose println(2) 	println(2)`}; !slices.Equal(verdicts(report), want) {
+		t.Errorf("got %q, want %q", verdicts(report), want)
+	}
+}
+
+// The second test file only fails after the first, so alone it proves nothing.
+func TestTheLastFailingTestFileGoesFirst(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "log")
+	repo := quickly(t, map[string]string{"a.sh": "a=1\n\nb=1\n\nc=1\n", "a.test.js": "a", "b.test.js": "b"},
+		`echo "$*" >> `+log+`; . ./a.sh
+case "$*" in *a.test.js*) [ $a$c = 22 ] && exit 0 ;; *b.test.js*) exit 0 ;; esac`,
+		`[ $a$c = 22 ] || { echo "FAIL ./a.test.js"; echo "  ● a and c"; exit 1; }
+[ $b = 2 ] || { echo "FAIL ./b.test.js"; echo "  ● b"; exit 1; }`)
+	repo.Write(map[string]string{"a.sh": "a=2\n\nb=2\n\nc=2\n"})
+	report := auto(t, repo.Dir)
+	if want := []string{"held a=2", "held b=2", "held c=2"}; !slices.Equal(verdicts(report), want) {
+		t.Errorf("got %q, want %q", verdicts(report), want)
+	}
+	if raw, err := os.ReadFile(log); err != nil || !strings.Contains(string(raw), "--runTestsByPath ./a.test.js") {
+		t.Errorf("ran %s, %v", raw, err)
+	}
+}
+
+// Go cannot see that this test reads the tool. The bigger piece goes first and
+// passes, so the cache would then say that the tool still works.
+func TestGoTestsThatStartAProgramAreNotAnsweredFromTheCache(t *testing.T) {
+	repo := testrepo.New(t, map[string]string{
+		"go.mod":       "module shop\n\ngo 1.21\n",
+		"tool/main.go": "package main\n\nfunc main() {\n}\n\nfunc idle() {\n\tprintln(1)\n\tprintln(1)\n}\n",
+		"shop_test.go": `package shop
+
+import (
+	"os/exec"
+	"strings"
+	"testing"
+)
+
+func TestTool(t *testing.T) {
+	out, _ := exec.Command("go", "run", "./tool").CombinedOutput()
+	if !strings.Contains(string(out), "hi") {
+		t.Fatal(string(out))
+	}
+}
+`,
+	})
+	repo.Write(map[string]string{"tool/main.go": "package main\n\nfunc main() {\n\tprintln(\"hi\")\n}\n\nfunc idle() {\n\tprintln(2)\n\tprintln(2)\n}\n"})
+	report := auto(t, repo.Dir)
+	want := []string{`held println("hi")`, `loose println(2) 	println(2)`}
+	if !slices.Equal(verdicts(report), want) {
+		t.Errorf("got %q, want %q", verdicts(report), want)
+	}
+}
+
 func TestEditsThatNeedEachOtherAreNotLoose(t *testing.T) {
 	repo := quickly(t, map[string]string{"a.sh": "a=1\n\nb=1\n\nc=1\n"}, "",
 		`. ./a.sh; [ $a = $b ] && [ $c = 2 ] || { echo "not ok 1 - a and b agree"; exit 1; }`)
