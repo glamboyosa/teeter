@@ -1,0 +1,33 @@
+name: Teeter
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  teeter:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: corepack enable && pnpm install --frozen-lockfile
+        working-directory: web
+      # Use the Teeter in this pull request, not the last release.
+      - run: |
+          mkdir "$RUNNER_TEMP/release" && cd "$RUNNER_TEMP/release"
+          go build -C "$GITHUB_WORKSPACE" -o "$PWD/teeter" ./cmd/teeter
+          tar czf teeter_linux_amd64.tar.gz teeter
+          sha256sum teeter_linux_amd64.tar.gz > checksums.txt
+          echo "TEETER_RELEASE_URL=file://$PWD" >> "$GITHUB_ENV"
+      - uses: ./

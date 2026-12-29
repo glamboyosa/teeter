@@ -107,3 +107,24 @@ func TestEditablePythonPackagesLoadFromTheSandbox(t *testing.T) {
 		t.Errorf("got %q, want %q, err %v", got, want, err)
 	}
 }
+
+func TestCopyStaysInTheSandbox(t *testing.T) {
+	root, box, real := t.TempDir(), t.TempDir(), t.TempDir()
+	put(t, filepath.Join(root, "data/.env"), "secret")
+	put(t, filepath.Join(root, "node_modules/x/.env"), "secret")
+	put(t, filepath.Join(root, "app/.env"), "wanted")
+	for _, name := range []string{"data", "node_modules"} {
+		if err := os.Symlink(real, filepath.Join(box, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := (sandbox.Box{Dir: box}).Copy(root, []string{"data/.env", "node_modules/x/.env", "app/.env"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := get(t, filepath.Join(box, "app/.env")); got != "wanted" {
+		t.Errorf("got %q", got)
+	}
+	if left, err := os.ReadDir(real); err != nil || len(left) != 0 {
+		t.Errorf("it wrote %v into the real folder, %v", left, err)
+	}
+}

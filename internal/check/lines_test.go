@@ -37,12 +37,12 @@ func TestTellsTestsFromCode(t *testing.T) {
 	tests := []string{"cart_test.go", "src/cart.test.ts", "src/cart.spec.tsx", "tests/cart.py", "test_cart.py", "spec/cart_spec.rb", "src/__tests__/cart.js"}
 	code := []string{"cart.go", "src/latest.ts", "contest/main.py", "src/testimonials.tsx"}
 	for _, name := range tests {
-		if !isTest(name) {
+		if !IsTest(name) {
 			t.Errorf("%s is a test", name)
 		}
 	}
 	for _, name := range code {
-		if isTest(name) || !isCode(name) {
+		if IsTest(name) || !isCode(name) {
 			t.Errorf("%s is code", name)
 		}
 	}

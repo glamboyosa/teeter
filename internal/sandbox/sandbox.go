@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -76,6 +77,47 @@ func (b Box) LinkDependencies(root string) (environments []string, err error) {
 		return filepath.SkipDir
 	})
 	return environments, err
+}
+
+// Copy brings files of root into the sandbox. It leaves out dependency folders,
+// and anything behind a link, because that would write into the real folder.
+func (b Box) Copy(root string, names []string) error {
+	for _, name := range names {
+		if slices.ContainsFunc(strings.Split(name, "/"), func(part string) bool { return dependencyDirs[part] }) {
+			continue
+		}
+		source, target := filepath.Join(root, name), filepath.Join(b.Dir, name)
+		info, err := os.Lstat(source)
+		if err != nil {
+			return err
+		}
+		if _, err := os.Lstat(target); err == nil || !info.Mode().IsRegular() {
+			continue
+		}
+		raw, err := os.ReadFile(source)
+		if err != nil {
+			return err
+		}
+		if b.isBehindLink(name) {
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(target, raw, info.Mode().Perm()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (b Box) isBehindLink(name string) bool {
+	for dir := filepath.Dir(name); dir != "."; dir = filepath.Dir(dir) {
+		if info, err := os.Lstat(filepath.Join(b.Dir, dir)); err == nil && info.Mode()&fs.ModeSymlink != 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // linkNodeModules builds a real folder of links. Workspace packages are

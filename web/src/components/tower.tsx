@@ -14,7 +14,7 @@ type Props = {
 }
 
 const spoken: Record<Look, string> = {
-  waiting: 'not checked yet',
+  waiting: 'no answer yet',
   held: 'held by a test',
   loose: 'loose',
   stuck: 'will not build without it',
@@ -60,9 +60,11 @@ export const Tower = ({
       <div
         ref={list}
         onKeyDown={move}
-        role="group"
+        role="toolbar"
+        tabIndex={-1}
+        aria-orientation="vertical"
         aria-label="Pieces of this change"
-        className="grid gap-1 pr-10 pl-5 sm:pr-28 sm:pl-12"
+        className="grid gap-1 pr-10 pl-5 outline-none sm:pr-28 sm:pl-12"
       >
         {rows.map((row, index) => {
           const up = (rows.length - index) / rows.length

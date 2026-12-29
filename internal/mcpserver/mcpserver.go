@@ -224,6 +224,9 @@ func Summary(report check.Report) string {
 	if untried := report.Count(check.Untried); untried > 0 {
 		fmt.Fprintf(&text, "%d pieces were not checked because time ran out. Run it again to continue.\n", untried)
 	}
+	if unclear := report.Count(check.Unclear); unclear > 0 {
+		fmt.Fprintf(&text, "%d pieces are unclear: the tests gave two different answers without them, so a test is unreliable.\n", unclear)
+	}
 	for _, piece := range report.Pieces {
 		if piece.Verdict == check.Loose {
 			fmt.Fprintf(&text, "\n%s:%d\n%s\n", piece.File, piece.Line, Patch(piece))

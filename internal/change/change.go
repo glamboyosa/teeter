@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -38,6 +39,9 @@ type Change struct {
 	Label string
 	Tree  string // tree object for the new side
 	Files []File
+	// IsLastCommit is true when nothing is in progress, so Read fell back to
+	// the last commit.
+	IsLastCommit bool
 
 	env []string
 }
@@ -45,6 +49,9 @@ type Change struct {
 // Spec says which change to read. The zero value means "work it out".
 type Spec struct {
 	Range string // "main...HEAD", "abc123..def456" or a single commit
+	// IsTest recognises test files. When they are all that is new since the
+	// last commit, they belong to that commit: someone is adding what it lacks.
+	IsTest func(path string) bool
 }
 
 // ErrNoChange means the two sides are identical.
@@ -90,7 +97,7 @@ func Read(dir string, spec Spec, objectDir string) (*Change, error) {
 
 // resolve sets Tree and Label and returns the base to compare against.
 func (c *Change) resolve(spec Spec, index string) (string, error) {
-	if spec.Range != "" {
+	if spec.Range != "" && spec.Range != "HEAD" {
 		return c.resolveRange(spec.Range)
 	}
 
@@ -108,16 +115,47 @@ func (c *Change) resolve(spec Spec, index string) (string, error) {
 	}
 	branch, _ := c.git("rev-parse", "--abbrev-ref", "HEAD")
 
-	c.Tree = tree
-	if base := c.forkPoint(head); base != "" {
-		c.Label = branch
-		return base, nil
+	if spec.Range == "" {
+		if base := c.forkPoint(head); base != "" {
+			c.Tree, c.Label = tree, branch
+			return base, nil
+		}
 	}
+	hasNewTests := false
 	if tree != headTree {
-		c.Label = "uncommitted changes"
-		return head, nil
+		if hasNewTests, err = c.areAll(spec.IsTest, headTree, tree); err != nil {
+			return "", err
+		}
+		if !hasNewTests && spec.Range == "" {
+			c.Tree, c.Label = tree, "uncommitted changes"
+			return head, nil
+		}
 	}
-	return c.resolveRange("HEAD")
+	c.IsLastCommit = true
+	base, err := c.resolveRange("HEAD")
+	if hasNewTests && err == nil {
+		c.Tree = tree
+		c.Label += ", with your new tests"
+	}
+	return base, err
+}
+
+// areAll reports whether every file that differs between two trees passes a
+// check.
+func (c *Change) areAll(check func(string) bool, from, to string) (bool, error) {
+	if check == nil {
+		return false, nil
+	}
+	out, err := c.git("diff", "--name-only", "--no-renames", "-z", from, to)
+	if err != nil {
+		return false, err
+	}
+	for _, path := range strings.Split(strings.TrimRight(out, "\x00"), "\x00") {
+		if !check(path) {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // forkPoint returns where the current branch left the default branch, or ""
@@ -362,4 +400,59 @@ func unquote(path string) string {
 		}
 	}
 	return path
+}
+
+// Ignored returns the changed files that match a file of ignore patterns at the
+// top of the project. Git reads the patterns, so they work as in .gitignore. It
+// does so in an empty repository, where no other ignore file has a say.
+func (c *Change) Ignored(name string) (map[string]bool, error) {
+	ignored := map[string]bool{}
+	patterns, err := os.ReadFile(filepath.Join(c.Root, name))
+	if errors.Is(err, fs.ErrNotExist) {
+		return ignored, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	empty, err := os.MkdirTemp("", "teeter-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(empty)
+	if _, err := run(empty, nil, "git", "init", "-q"); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(empty, ".gitignore"), patterns, 0o644); err != nil {
+		return nil, err
+	}
+	var paths strings.Builder
+	for _, file := range c.Files {
+		paths.WriteString(file.Path + "\x00")
+	}
+	cmd := exec.Command("git", "-c", "core.excludesFile=/dev/null", "check-ignore", "--no-index", "-z", "--stdin")
+	cmd.Dir = empty
+	cmd.Stdin = strings.NewReader(paths.String())
+	out, err := cmd.Output()
+	var exit *exec.ExitError
+	if err != nil && !(errors.As(err, &exit) && exit.ExitCode() == 1) { // 1 means that nothing matches
+		return nil, fmt.Errorf("read %s: %w", name, err)
+	}
+	for _, path := range strings.Split(string(out), "\x00") {
+		ignored[path] = true
+	}
+	return ignored, nil
+}
+
+// Included returns the ignored files that match a file of patterns at the top
+// of the project.
+func (c *Change) Included(name string) ([]string, error) {
+	list := filepath.Join(c.Root, name)
+	if _, err := os.Stat(list); errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	out, err := run(c.Root, c.env, "git", "ls-files", "--others", "--ignored", "--exclude-from="+list, "-z")
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", name, err)
+	}
+	return strings.FieldsFunc(out, func(char rune) bool { return char == 0 }), nil
 }

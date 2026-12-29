@@ -95,14 +95,16 @@ export const Game = () => {
       <div className="min-w-0 [--pull:18px] [--reach:20px] sm:[--pull:40px] sm:[--reach:72px] lg:row-span-2 lg:row-start-1">
         <div
           ref={tower}
-          role="group"
+          role="toolbar"
+          tabIndex={-1}
+          aria-orientation="vertical"
           aria-label="Pieces of a real change"
           onKeyDown={move}
-          className="grid origin-bottom gap-1 pr-10 pl-5 sm:pr-28 sm:pl-12"
+          className="grid origin-bottom gap-1 pr-10 pl-5 outline-none sm:pr-28 sm:pl-12"
         >
           {rows.map((row, index) => (
             <div
-              key={index}
+              key={row.map((piece) => piece.key).join()}
               className="layer flex h-11 gap-1 sm:h-14"
               style={
                 {

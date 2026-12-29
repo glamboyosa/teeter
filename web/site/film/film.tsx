@@ -114,7 +114,7 @@ const Tower = ({ time }: { time: number }) => {
           const up = ((rows.length - at) / rows.length) ** 1.7 * lean
           return (
             <div
-              key={at}
+              key={row.map((piece) => piece.key).join()}
               className="flex h-[46px] gap-1"
               style={{
                 transform: `translateX(${up * 46}px) rotate(${up * 2.6}deg)`,

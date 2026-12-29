@@ -2,7 +2,7 @@ package check
 
 // settle turns the working list, where a split piece is followed by its parts,
 // into the list people see. Parts replace their parent only when one of them
-// is loose or was never tried. Otherwise the parent stays whole, because splitting it told the
+// is loose or has no answer. Otherwise the parent stays whole, because splitting it told the
 // reader nothing new.
 func settle(report Report) Report {
 	settled := make([]Piece, 0, len(report.Pieces))
@@ -35,7 +35,7 @@ func settleFamily(family []Piece) []Piece {
 
 	tellsMore := false
 	for _, part := range parts {
-		tellsMore = tellsMore || part.Verdict == Loose || part.Verdict == Untried
+		tellsMore = tellsMore || part.Verdict == Loose || part.Verdict == Untried || part.Verdict == Unclear
 	}
 	if !tellsMore {
 		for _, part := range parts {

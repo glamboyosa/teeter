@@ -83,7 +83,9 @@ func (s *screen) clear() {
 
 func printReport(s style, out io.Writer, report check.Report) {
 	loose := report.Count(check.Loose)
-	fmt.Fprintf(out, "%s\n\n", s.dim(report.Label+"  ·  "+report.Command))
+	if report.ID != "" {
+		fmt.Fprintf(out, "%s\n\n", s.dim(report.Label+"  ·  "+report.Command))
+	}
 
 	switch {
 	case len(report.Pieces) == 0:
@@ -92,6 +94,8 @@ func printReport(s style, out io.Writer, report check.Report) {
 		return
 	case loose == 0 && report.Count(check.Untried) > 0:
 		fmt.Fprintln(out, s.bold("Nothing loose so far. Time ran out before every piece was checked."))
+	case loose == 0 && report.Count(check.Unclear) > 0:
+		fmt.Fprintln(out, s.bold("Nothing loose so far, but some pieces have no clear answer."))
 	case loose == 0:
 		fmt.Fprintln(out, s.bold("Nothing is loose."))
 	default:
@@ -124,6 +128,7 @@ func printReport(s style, out io.Writer, report check.Report) {
 		{check.Held, "%d held by a test"},
 		{check.Stuck, "%d will not build without them, so tests had no say"},
 		{check.Untried, "%d not checked in time, run again to continue"},
+		{check.Unclear, "%d unclear, because the tests gave two different answers"},
 	} {
 		if count := report.Count(group.verdict); count > 0 {
 			rest = append(rest, fmt.Sprintf(group.text, count))

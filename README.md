@@ -4,6 +4,8 @@ Teeter shows which parts of a code change no test protects. It deletes each piec
 
 Coverage says a test ran a line. Teeter says a test would fail without it. On [one Docket commit](https://github.com/glamboyosa/docket/commit/f7946cb) every test passes, yet 15 of 27 pieces can each be deleted without a failure. Go's coverage report marks 9 of those 15 as fully covered.
 
+Eleven of the 15 change what the program does, and four are text on the screen. One is the check for an empty folder: without it, pressing the right arrow there crashes Docket, and every test still passes.
+
 It is a Go command line tool with a local web app and an MCP server, so you and your coding agent see the same result.
 
 ![A change shown as a tower of blocks. Orange blocks are pieces no test holds.](docs/tower.png)
@@ -58,6 +60,8 @@ Teeter checks everything since your branch left the remote's `main`, plus uncomm
 
 <img src="docs/phone.png" alt="The same change on a phone, with one loose piece open" width="300">
 
+When you have written a missing test, run the same command again. New test files count towards your last commit, so you don't have to commit them first.
+
 ### With an agent
 
 ```bash
@@ -68,6 +72,62 @@ This also works for `codex` and `opencode`. The agent gets three tools: `check_c
 
 Start a new agent session after connecting. To hand over the tests you asked for, say: "Write the tests I asked for in Teeter."
 
+### When your agent says it's done
+
+`teeter hook` checks the change each time the agent wants to stop. If a piece is loose, the agent is sent back to add a test or explain why it does not need one. It hears about each piece once.
+
+We gave Codex this hook and a small task. It finished with "All tests passed." Teeter sent it back, and it answered: "The existing suite covers neither negative quantities nor rounding."
+
+Run this in a project:
+
+```bash
+teeter watch claude
+```
+
+Use `teeter watch codex` for Codex, then type `/hooks` in Codex and trust the new hook. `teeter unwatch claude` takes it out again.
+
+It adds a Stop hook to `.claude/settings.json` or `.codex/hooks.json` in that project, and leaves your other settings as they are. A check stops after 100 seconds, and the next one goes on from there. If your tests are too slow for that, it says so once.
+
+### On pull requests
+
+This comments with the loose pieces, and updates the same comment on each push.
+
+```yaml
+name: Teeter
+
+on: pull_request
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  teeter:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # Install what your tests need here.
+      - uses: glamboyosa/teeter@v0.2.0
+        with:
+          test: npm test
+```
+
+Leave `test` out if Teeter finds your test command by itself. Set `strict: true` to fail the job when a piece is loose. On pull requests from forks, GitHub does not let it comment, so the report is in the job summary.
+
+### Several projects in one repository
+
+Each file is judged by the tests of the project it is in, and by those of the projects around it. A Go server with a web app in `web` runs `go test ./...` and `pnpm test`. To check one project only, run Teeter in its folder.
+
+### Bring files along
+
+Tests run in a copy without ignored files. If yours need some, such as `.env`, list them in `.worktreeinclude` at the top of the repository, in the format of `.gitignore`. Claude Code uses the same file for its worktrees.
+
+### Leave files out
+
+List them in `.teeterignore` at the top of the repository. It works like `.gitignore`.
+
 ### Flags
 
 | Flag | Use |
@@ -75,18 +135,19 @@ Start a new agent session after connecting. To hand over the tests you asked for
 | `--test "make test"` | Test command, when the usual one is wrong |
 | `--budget 5m` | Time to spend pulling pieces. The default is 3 minutes |
 | `--workers 2` | Copies to test side by side. The default is 1 |
-| `--strict` | Exit with 1 if any piece is loose, or 2 if time ran out first |
+| `--strict` | Exit with 1 if any piece is loose, or 2 if some have no answer |
 | `--json` | Print the report as JSON |
+| `--markdown` | Print the report for a pull request comment |
 | `--open` | Open the browser while the check runs |
 
 `teeter open` also takes `--port`, `--host` and `--no-browser`.
 
 ## What it touches
 
-- **Your repository:** nothing, until you choose "Take it out". Checks run in a temporary copy, which is deleted afterwards. Folders such as `node_modules` and `.venv` are linked, not copied, so a test that writes inside an installed package writes to yours.
+- **Your repository:** nothing, until you choose "Take it out". Checks run in a temporary copy, which is deleted afterwards. Folders such as `node_modules` and `.venv` are linked, not copied, so a test that writes inside an installed package writes to yours. Files listed in `.worktreeinclude` are copied.
 - **Your test command:** it runs many times, with your user's access. If your tests write to a shared database or call a paid service, every pull does too. Use `--test` to pick a safe subset.
 - **`~/.local/state/teeter`:** reports, decisions and earlier results for each project, including the code of the pieces. `$XDG_STATE_HOME` and `$TEETER_HOME` move it.
-- **Agent settings:** `connect` runs the agent's own `mcp add` command. A connected agent can choose the test command that Teeter runs.
+- **Agent settings:** `connect` runs the agent's own `mcp add` command. `watch` edits the agent's settings file in the project. A connected agent can choose the test command that Teeter runs.
 - **Network:** Teeter sends nothing anywhere. `teeter open` listens on `127.0.0.1` and needs the key in the printed address. `--host` lets other devices in over plain HTTP, so use it only on a network you trust.
 
 To remove it:
@@ -111,9 +172,9 @@ OpenCode has no command to remove an MCP server. Delete `teeter` under `mcp` in 
 - **Loose does not mean useless.** It means no test noticed. Wording, logging and styles are often loose and fine.
 - **It misses weak tests on tested code.** It removes code and does not alter it. A mutation tool finds `>=` that could be `>`. Teeter does not.
 - **It is slower than mutation tools.** Three real changes took 15 to 55 seconds here, against 4 to 10 for [mutdiff](https://www.npmjs.com/package/mutdiff).
-- **Your tests must pass first**, from a copy without ignored files. Tests that need a `.env` file or a build folder will fail there.
-- **Flaky tests give wrong answers.** Each pull runs once.
-- **Some changes are not judged:** deleted and binary files, package manifests, symbolic links, submodules, text that is not UTF-8, and folders named `build`, `dist` or `vendor`. Teeter lists each one.
+- **Your tests must pass first**, from a copy without ignored files. List the ones your tests need in `.worktreeinclude`.
+- **Very flaky tests still get in the way.** When a single failing test is all that holds a piece, Teeter pulls it twice. If the answers differ, it says the piece is unclear. A test that fails twice by chance still counts.
+- **Some changes are not judged:** deleted and binary files, package manifests, symbolic links, submodules, text that is not UTF-8, and folders named `build`, `dist` or `vendor`. Teeter lists each one. It leaves out documents, settings and data files, such as Markdown, JSON and YAML, without listing them.
 - **"Take it out" refuses files that git checks out with Windows line endings.** Edit those by hand.
 - **Python environments** are followed when they are named `.venv` or `venv`, or are active. Teeter uses the one nearest to the folder where the tests run. Any other can load your original code and make every piece look loose.
 - **Windows is not supported.** It has only been run on Linux. Other than `go test`, Jest, `node:test` and shell scripts, test runners are covered by unit tests on their output format, not by real runs.
@@ -130,7 +191,8 @@ On three real changes, two of them [Docket](https://github.com/glamboyosa/docket
 3. It runs your tests once. If they fail, it stops and shows why.
 4. It takes out the whole change, then each file, then each edit. A file no test notices becomes one piece.
 5. A larger piece that is held, or will not build without itself, is split into statements, so one tested line cannot vouch for forty untested ones.
-6. Results are kept for each version of the code. A check that ran out of time carries on where it stopped.
+6. If your `test` script is a plain call to Jest or Vitest and takes over 3 seconds, each piece first runs only the tests that import its file. A piece is only called loose after the full tests pass without it as well. Go does this itself, by caching the packages a piece does not touch.
+7. Results are kept for each version of the code. A check that ran out of time carries on where it stopped.
 
 Comments, docs, lockfiles, tests and TypeScript types are left out, because no test could hold them.
 

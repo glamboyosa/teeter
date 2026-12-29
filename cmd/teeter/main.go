@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/glamboyosa/teeter/internal/change"
 	"github.com/glamboyosa/teeter/internal/check"
 	"github.com/glamboyosa/teeter/internal/mcpserver"
 	"github.com/glamboyosa/teeter/internal/project"
@@ -35,6 +36,8 @@ If they still pass, nothing is holding that piece up.
   teeter open             see the result in the browser
   teeter connect claude   let an agent use Teeter (claude, codex or opencode)
   teeter disconnect claude
+  teeter watch claude     check this project each time the agent finishes (or codex)
+  teeter unwatch claude
   teeter forget           delete what Teeter saved about this project
                           (--force, if pieces are still taken out)
 
@@ -42,8 +45,9 @@ Flags for a check:
   --test "make test"      test command, when the usual one is wrong
   --budget 5m             time to spend pulling pieces (default 3m)
   --workers 2             copies to test side by side (default 1)
-  --strict                exit with 1 if any piece is loose, or 2 if time ran out
+  --strict                exit with 1 if any piece is loose, or 2 if some have no answer
   --json                  print the report as JSON
+  --markdown              print the report for a pull request comment
   --open                  open the browser while it runs
 
 Flags for open:
@@ -91,6 +95,10 @@ func run(ctx context.Context, args []string) error {
 		return mcpserver.Serve(ctx, ".", version(), project.Settings{Budget: defaultBudget, Workers: 1})
 	case "connect", "disconnect":
 		return connect(command, args[1:])
+	case "watch", "unwatch":
+		return watch(command, args[1:], os.Stdout)
+	case "hook":
+		return hook(ctx, os.Stdin, os.Stdout)
 	case "forget":
 		return forget(args[1:])
 	}
@@ -138,6 +146,7 @@ func checkChange(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("teeter", flag.ContinueOnError)
 	addCheckFlags(flags, &settings)
 	asJSON := flags.Bool("json", false, "")
+	asMarkdown := flags.Bool("markdown", false, "")
 	strict := flags.Bool("strict", false, "")
 	inBrowser := flags.Bool("open", false, "")
 	var err error
@@ -162,7 +171,16 @@ func checkChange(ctx context.Context, args []string) error {
 	screen.clear()
 	if errors.Is(err, check.ErrTestsFail) {
 		fmt.Fprintf(os.Stderr, "%s\n\n", indent(report.Output))
-		err = fmt.Errorf("%w. Command: %s", err, report.Command)
+		err = fmt.Errorf("%w. Command: %s\nTests run in a copy without ignored files. If they need one, such as .env, list it in .worktreeinclude", err, report.Command)
+	}
+	if errors.Is(err, change.ErrNoChange) && settings.Range != "" && !*asJSON {
+		err = nil // a range can leave this folder alone
+	}
+	if *asMarkdown && errors.Is(err, check.ErrTestsFail) {
+		fmt.Printf("%s\n**Teeter:** the tests fail, so nothing was checked.\n", markFor(found.Root, found.Dir))
+	}
+	if *asMarkdown && errors.Is(err, check.ErrNoneRan) {
+		fmt.Printf("%s\n**Teeter:** %s.\n", markFor(found.Root, found.Dir), check.ErrNoneRan)
 	}
 	if err != nil {
 		if app == nil || ctx.Err() != nil {
@@ -175,6 +193,8 @@ func checkChange(ctx context.Context, args []string) error {
 		if err := encoder.Encode(report); err != nil {
 			return err
 		}
+	} else if *asMarkdown {
+		printMarkdown(os.Stdout, markFor(found.Root, found.Dir), report)
 	} else {
 		printReport(newStyle(os.Stdout), os.Stdout, report)
 	}
@@ -187,11 +207,24 @@ func checkChange(ctx context.Context, args []string) error {
 	if !*strict {
 		return nil
 	}
+	return verdict(report)
+}
+
+// verdict is what --strict makes of a report.
+func verdict(report check.Report) error {
 	if report.Count(check.Loose) > 0 {
 		return errLoose
 	}
 	if untried := report.Count(check.Untried); untried > 0 {
 		return fmt.Errorf("time ran out before %d pieces were checked. Run it again to continue", untried)
+	}
+	for _, skipped := range report.Skipped {
+		if strings.HasPrefix(skipped.Why, check.WhyFailing) || skipped.Why == check.WhyNoneRan {
+			return fmt.Errorf("%s was not checked: %s", skipped.File, skipped.Why)
+		}
+	}
+	if unclear := report.Count(check.Unclear); unclear > 0 {
+		return fmt.Errorf("%d pieces are unclear, because a test is unreliable", unclear)
 	}
 	return nil
 }

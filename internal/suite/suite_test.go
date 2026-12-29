@@ -83,7 +83,7 @@ func TestGoOutputKeepsOnlyWhatFailed(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	result, err := Suite{Command: Detect(dir)}.Run(context.Background(), dir, time.Minute)
+	result, err := Suite{Command: Detect(dir, "")}.Run(context.Background(), dir, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestGoOutputKeepsOnlyWhatFailed(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "a.go"), []byte("package cart\n\nvar x = missing\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	result, err = Suite{Command: Detect(dir)}.Run(context.Background(), dir, time.Minute)
+	result, err = Suite{Command: Detect(dir, "")}.Run(context.Background(), dir, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,9 @@ func TestDetect(t *testing.T) {
 		{map[string]string{"package.json": node, "pnpm-lock.yaml": ""}, "pnpm test"},
 		{map[string]string{"package.json": node, "bun.lock": ""}, "bun run test"},
 		{map[string]string{"package.json": "{}"}, ""},
-		{map[string]string{"pyproject.toml": ""}, "python3 -m pytest -q"},
+		{map[string]string{"pyproject.toml": "[tool.pytest.ini_options]"}, "python3 -m pytest -q"},
+		{map[string]string{"pyproject.toml": "", "test_cart.py": ""}, "python3 -m pytest -q"},
+		{map[string]string{"pyproject.toml": "[tool.ruff]", "cart.test.js": ""}, ""},
 		{map[string]string{"Cargo.toml": ""}, "cargo test"},
 		{nil, ""},
 	}
@@ -128,7 +130,7 @@ func TestDetect(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if got := Detect(dir); got != c.want {
+		if got := Detect(dir, ""); got != c.want {
 			t.Errorf("%v: got %q, want %q", c.files, got, c.want)
 		}
 	}
@@ -138,5 +140,55 @@ func TestAServerLeftBehindDoesNotFailTheRun(t *testing.T) {
 	result, err := Suite{Command: "sleep 30 & echo $! > pid"}.Run(context.Background(), t.TempDir(), time.Minute)
 	if err != nil || result.Outcome != Passed {
 		t.Errorf("outcome %v, err %v", result.Outcome, err)
+	}
+}
+
+func TestRelatedOnlyTrustsAPlainScript(t *testing.T) {
+	cases := map[string]struct{ command, script, want string }{
+		"vitest":              {"pnpm test", "vitest run", "vitest related --run --passWithNoTests 'src/a b.ts'"},
+		"vitest with flags":   {"npm test", "vitest --run --silent", "vitest related --run --passWithNoTests --silent 'src/a b.ts'"},
+		"jest":                {"yarn test", "jest --ci", "jest --passWithNoTests --ci --findRelatedTests 'src/a b.ts'"},
+		"a build first":       {"npm test", `jest","pretest":"tsc`, ""},
+		"a filter":            {"npm test", "vitest run unit", ""},
+		"a flag with a value": {"npm test", "jest --config other.js", ""},
+		"two commands":        {"npm test", "tsc && vitest run", ""},
+		"another runner":      {"npm test", "node --test", ""},
+		"another command":     {"make test", "vitest run", ""},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			if err := os.MkdirAll(filepath.Join(root, "web"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(root, "web", "package.json"), []byte(`{"scripts":{"test":"`+c.script+`"}}`), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			got, ok := Suite{Command: c.command, Dir: "web"}.Related(root, "web/src/a b.ts")
+			if got.Command != c.want || ok != (c.want != "") {
+				t.Errorf("got %q, want %q", got.Command, c.want)
+			}
+		})
+	}
+}
+
+func TestNoticesThatNothingRan(t *testing.T) {
+	for output, want := range map[string]bool{
+		"ℹ tests 0\nℹ pass 0":                          true,
+		"Ran 0 tests in 0.000s\n\nNO TESTS RAN":        true,
+		"======= no tests ran in 0.01s =======":        true,
+		"No test files found, exiting with code 1":     true,
+		"ℹ tests 0\nℹ tests 4":                         false,
+		"No tests found\nTests:  3 passed, 3 total":    false,
+		"ok, it printed something about tests 0 today": false,
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "out"), []byte(output+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		result, err := Suite{Command: "cat out"}.Run(context.Background(), dir, time.Minute)
+		if err != nil || result.IsEmpty != want {
+			t.Errorf("%q: got %v, %v", output, result.IsEmpty, err)
+		}
 	}
 }

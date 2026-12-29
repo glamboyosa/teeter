@@ -3,11 +3,12 @@ import type { TestRequest } from '@/types'
 
 const patch = ({ piece }: TestRequest) =>
   partsOf(piece)
-    .flatMap((part) => [
-      ...(piece.more.length > 0 ? [`@@ line ${part.line}`] : []),
-      ...part.removed.map((line) => `-${line}`),
-      ...part.added.map((line) => `+${line}`),
-    ])
+    .flatMap((part) =>
+      (piece.more.length > 0 ? [`@@ line ${part.line}`] : []).concat(
+        part.removed.map((line) => `-${line}`),
+        part.added.map((line) => `+${line}`),
+      ),
+    )
     .join('\n')
 
 /** The request in plain text, for an agent that is not connected over MCP. */

@@ -8,13 +8,16 @@ import (
 
 var testPath = regexp.MustCompile(`(?i)(^|/)(tests?|specs?|__tests__|__mocks__|__snapshots__|testdata|fixtures|e2e)/|[._-](test|spec)\.\w+$|(^|/)test_[^/]+\.py$|(^|/)conftest\.py$|_spec\.rb$|_test\.exs$`)
 
-func isTest(name string) bool { return testPath.MatchString(name) }
+// IsTest recognises a test file by its path.
+func IsTest(name string) bool { return testPath.MatchString(name) }
 
 var notCode = map[string]bool{
 	".md": true, ".mdx": true, ".txt": true, ".rst": true, ".adoc": true, ".lock": true, ".svg": true, ".snap": true, ".map": true, ".log": true, ".sum": true, ".csv": true,
+	// Settings and data. Taking a line out says little about the code.
+	".json": true, ".jsonc": true, ".yml": true, ".yaml": true, ".toml": true, ".ini": true,
 }
 
-var settings = regexp.MustCompile(`(?i)(^|/)\.github/|(package-lock\.json|pnpm-lock\.yaml|LICENSE|\.gitignore)$`)
+var settings = regexp.MustCompile(`(?i)(^|/)\.github/|(package-lock\.json|pnpm-lock\.yaml|LICENSE|\.\w+ignore|\.gitattributes|\.editorconfig)$`)
 
 // built matches files a tool usually writes. A folder called build can also
 // hold real code, so the report names these files.

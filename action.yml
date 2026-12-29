@@ -1,0 +1,105 @@
+name: Teeter
+description: Comments on a pull request with the code that no test protects.
+branding:
+  icon: layers
+  color: orange
+
+inputs:
+  test:
+    description: Test command. Found automatically when empty.
+  budget:
+    description: Time to spend after the first test run.
+    default: 5m
+  working-directory:
+    description: Folder to check.
+    default: .
+  comment:
+    description: Comment on the pull request. The report is always in the job summary.
+    default: "true"
+  strict:
+    description: Fail the job when a piece is loose.
+    default: "false"
+  version:
+    description: Teeter release to use. The default is the version of this action, or the latest one.
+  github-token:
+    description: Token that writes the comment. It needs pull-requests write access.
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install Teeter
+      shell: sh
+      env:
+        VERSION: ${{ inputs.version }}
+        ACTION_VERSION: ${{ github.action_ref }}
+        TEETER_INSTALL_DIR: ${{ runner.temp }}/teeter
+      run: |
+        case "$ACTION_VERSION" in
+          v*.*.*) VERSION=${VERSION:-$ACTION_VERSION} ;;
+        esac
+        if [ -n "$VERSION" ]; then
+          export TEETER_RELEASE_URL="https://github.com/glamboyosa/teeter/releases/download/$VERSION"
+        fi
+        sh "$GITHUB_ACTION_PATH/install.sh"
+
+    # This runs code from the pull request, so it is not given the token.
+    - name: Check the change
+      id: check
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        TEST: ${{ inputs.test }}
+        BUDGET: ${{ inputs.budget }}
+        STRICT: ${{ inputs.strict }}
+        BASE: ${{ github.event.pull_request.base.sha }}
+        REPORT: ${{ runner.temp }}/teeter/report.md
+        HEAD: ${{ github.event.pull_request.head.sha }}
+        FILES: ${{ github.server_url }}/${{ github.repository }}/blob
+      run: |
+        # GitHub checks out a merge of the base and the head of a pull request.
+        if [ -n "$HEAD" ] && [ "$(git rev-parse -q --verify 'HEAD^2')" = "$HEAD" ]; then
+          range='HEAD^1..HEAD'
+        elif [ -n "$BASE" ]; then
+          range="$BASE...HEAD"
+        else
+          range=HEAD
+        fi
+        if ! git rev-parse -q --verify 'HEAD^1' >/dev/null; then
+          echo "::error::Teeter needs the commit before this one. Set fetch-depth: 0 on actions/checkout."
+          exit 2
+        fi
+        # Line numbers are those of the code that was checked.
+        TEETER_LINK_BASE="$FILES/$(git rev-parse HEAD)"
+        export TEETER_LINK_BASE
+        flags=(--markdown --budget "$BUDGET")
+        if [ -n "$TEST" ]; then flags+=(--test "$TEST"); fi
+        if [ "$STRICT" = true ]; then flags+=(--strict); fi
+        status=0
+        "$RUNNER_TEMP/teeter/teeter" "$range" "${flags[@]}" > "$REPORT" || status=$?
+        cat "$REPORT" >> "$GITHUB_STEP_SUMMARY"
+        exit "$status"
+
+    - name: Comment
+      if: ${{ always() && inputs.comment == 'true' && github.event_name == 'pull_request' && steps.check.outcome != 'skipped' }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        NUMBER: ${{ github.event.pull_request.number }}
+        REPORT: ${{ runner.temp }}/teeter/report.md
+      run: |
+        [ -s "$REPORT" ] || exit 0
+        comments="repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments"
+        # Only a personal token has a user. The usual token writes as a bot.
+        ME=$(gh api user --jq .login 2>/dev/null) || ME=
+        MARK=$(head -n 1 "$REPORT")
+        export ME MARK
+        id=$(gh api --paginate "$comments" --jq '.[] | select((.user.type == "Bot" or .user.login == env.ME) and (.body | startswith(env.MARK))) | .id' | head -n 1) || id=
+        if [ -n "$id" ]; then
+          sent=(--method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id")
+        else
+          sent=(--method POST "$comments")
+        fi
+        # The token of a pull request from a fork can only read.
+        gh api "${sent[@]}" -F "body=@$REPORT" --silent ||
+          echo "::notice::Teeter could not comment. Its report is in the job summary."

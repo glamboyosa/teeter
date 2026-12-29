@@ -19,11 +19,11 @@ export const useTeeter = () => {
 
   useEffect(() => {
     const events = new EventSource('/api/events')
-    events.onmessage = (event: MessageEvent<string>) => {
+    events.addEventListener('message', (event: MessageEvent<string>) => {
       setState(JSON.parse(event.data) as State)
       setIsOffline(false)
-    }
-    events.onerror = () => setIsOffline(true)
+    })
+    events.addEventListener('error', () => setIsOffline(true))
     return () => events.close()
   }, [])
 
@@ -31,14 +31,16 @@ export const useTeeter = () => {
   // requests go one at a time, so the server sees them in that order.
   const queue = useRef(Promise.resolve())
   const act = useCallback((work: () => Promise<unknown>) => {
-    queue.current = queue.current.then(async () => {
+    const inTurn = async (earlier: Promise<void>) => {
+      await earlier
       setProblem('')
       try {
         await work()
       } catch (error) {
         setProblem(error instanceof Error ? error.message : String(error))
       }
-    })
+    }
+    queue.current = inTurn(queue.current)
     return queue.current
   }, [])
 
