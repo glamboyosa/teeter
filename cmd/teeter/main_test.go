@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/glamboyosa/teeter/internal/check"
+	"github.com/glamboyosa/teeter/internal/project"
 	"github.com/glamboyosa/teeter/internal/testrepo"
 )
 
@@ -94,6 +95,28 @@ func TestForgetDeletesWhatWasSaved(t *testing.T) {
 	left, err := os.ReadDir(os.Getenv("TEETER_HOME"))
 	if err != nil || len(left) != 0 {
 		t.Errorf("left %v, err %v", left, err)
+	}
+}
+
+// The checks of a connected agent use the command, so it must last.
+func TestRemembersTheTestCommandUntilToldToForget(t *testing.T) {
+	repo := shop(t)
+	found, err := project.Open(repo.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--test", "sh -n cart.sh"}, "sh -n cart.sh"},
+		{[]string{"--json"}, "sh -n cart.sh"},
+		{[]string{"--test", ""}, ""},
+	} {
+		_, _ = capture(t, repo.Dir, step.args...) // without a command this project has no tests
+		if got, err := found.Store.Command(repo.Dir); err != nil || got != step.want {
+			t.Errorf("after %q: %q, %v", step.args, got, err)
+		}
 	}
 }
 

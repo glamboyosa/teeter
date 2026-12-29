@@ -6,13 +6,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/glamboyosa/teeter/internal/change"
 	"github.com/glamboyosa/teeter/internal/check"
 	"github.com/glamboyosa/teeter/internal/store"
 	"github.com/glamboyosa/teeter/internal/suite"
@@ -34,6 +34,7 @@ type Settings struct {
 	Range   string
 	Command string
 	Suite   *suite.Suite // the command and folder of an earlier check
+	Repeats bool         // use the command a person gave for this folder
 	Budget  time.Duration
 	Workers int
 }
@@ -44,7 +45,7 @@ func Open(dir string) (*Project, error) {
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.Command("git", "rev-parse", "--show-toplevel")
+	cmd := change.Git("rev-parse", "--show-toplevel")
 	cmd.Dir = dir
 	top, err := cmd.Output()
 	if err != nil {
@@ -80,6 +81,11 @@ func (p *Project) Check(ctx context.Context, settings Settings, progress func(ch
 	dir := settings.Dir
 	if dir == "" {
 		dir = p.Dir
+	}
+	if settings.Repeats && settings.Command == "" {
+		if settings.Command, err = p.Store.Command(dir); err != nil {
+			return check.Report{}, err
+		}
 	}
 	var saveErr error
 	isFirst := true

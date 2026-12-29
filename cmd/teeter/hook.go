@@ -78,7 +78,7 @@ func newlyLoose(ctx context.Context, dir string) (string, error) {
 	if told.Version == version {
 		return "", nil
 	}
-	report, err := found.Check(ctx, project.Settings{Budget: hookLimit / 2}, nil)
+	report, err := found.Check(ctx, project.Settings{Budget: hookLimit / 2, Repeats: true}, nil)
 	if errors.Is(err, store.ErrBusy) {
 		return "", nil // it gets another turn when the agent stops again
 	}
@@ -126,7 +126,7 @@ func newlyLoose(ctx context.Context, dir string) (string, error) {
 	var text strings.Builder
 	fmt.Fprintf(&text, "Teeter took each piece of your change out and ran %q. Every test still passes without these:\n", report.Command)
 	for _, piece := range news {
-		fmt.Fprintf(&text, "\n%s:%d\n%s\n", piece.File, piece.Line, mcpserver.Patch(piece))
+		fmt.Fprintf(&text, "\n%s\n%s\n", mcpserver.Where(piece), mcpserver.Patch(piece))
 	}
 	text.WriteString("\nFor each one, add a test that fails without it, or tell the person why it does not need one. Do not delete it to make it disappear: loose means no test noticed, not that the code is unneeded.")
 	return text.String(), nil

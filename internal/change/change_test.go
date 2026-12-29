@@ -141,3 +141,35 @@ func TestUnpushedCommitsOnMainArePartOfTheChange(t *testing.T) {
 		t.Errorf("files = %q", got)
 	}
 }
+
+// A clone can bring a bare repository along as ordinary files. Its settings
+// must not run anything, and neither must those of the repository itself.
+func TestRunsNothingTheRepositoryAsksFor(t *testing.T) {
+	ran := filepath.Join(t.TempDir(), "ran")
+	settle := func(repo testrepo.Repo, gitDir string) {
+		repo.Git("config", "--file", filepath.Join(repo.Dir, gitDir, "config"), "core.fsmonitor", "touch "+ran+"; false")
+		repo.Write(map[string]string{gitDir + "/hooks/post-index-change": "#!/bin/sh\ntouch " + ran + "\n"})
+		if err := os.Chmod(filepath.Join(repo.Dir, gitDir, "hooks/post-index-change"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo := testrepo.New(t, map[string]string{"a.go": "one\n"})
+	repo.Write(map[string]string{"a.go": "two\n"})
+	settle(repo, ".git")
+	read(t, repo.Dir, change.Spec{})
+
+	hidden := testrepo.New(t, map[string]string{"a.go": "one\n"})
+	if err := os.Rename(filepath.Join(hidden.Dir, ".git"), filepath.Join(hidden.Dir, "bare")); err != nil {
+		t.Fatal(err)
+	}
+	bare := filepath.Join(hidden.Dir, "bare")
+	hidden.Git("config", "--file", filepath.Join(bare, "config"), "core.bare", "false")
+	hidden.Git("config", "--file", filepath.Join(bare, "config"), "core.worktree", ".")
+	settle(hidden, "bare")
+	if _, err := change.Read(bare, change.Spec{}, filepath.Join(t.TempDir(), "objects")); err == nil {
+		t.Error("read a repository that is only files in another one")
+	}
+	if _, err := os.Stat(ran); err == nil {
+		t.Error("the repository ran a program")
+	}
+}

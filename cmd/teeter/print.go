@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/glamboyosa/teeter/internal/check"
+	"github.com/glamboyosa/teeter/internal/plain"
 )
 
 // style colours text on a screen and leaves it plain everywhere else.
@@ -84,7 +85,7 @@ func (s *screen) clear() {
 func printReport(s style, out io.Writer, report check.Report) {
 	loose := report.Count(check.Loose)
 	if report.ID != "" {
-		fmt.Fprintf(out, "%s\n\n", s.dim(report.Label+"  ·  "+report.Command))
+		fmt.Fprintf(out, "%s\n\n", s.dim(plain.Line(report.Label+"  ·  "+report.Command)))
 	}
 
 	switch {
@@ -112,7 +113,7 @@ func printReport(s style, out io.Writer, report check.Report) {
 		}
 		if piece.File != file {
 			file = piece.File
-			fmt.Fprintf(out, "\n%s\n", s.bold(file))
+			fmt.Fprintf(out, "\n%s\n", s.bold(plain.Line(file)))
 		} else {
 			fmt.Fprintln(out)
 		}
@@ -153,7 +154,7 @@ func printSkipped(s style, out io.Writer, report check.Report) {
 	}
 	var names []string
 	for _, skipped := range report.Skipped {
-		names = append(names, skipped.File+" ("+skipped.Why+")")
+		names = append(names, plain.Line(skipped.File)+" ("+skipped.Why+")")
 	}
 	fmt.Fprintln(out, s.dim("Not checked: "+strings.Join(names, ", ")))
 }
@@ -183,7 +184,7 @@ func printPart(s style, out io.Writer, piece check.Part) {
 			fmt.Fprintf(out, "    %s\n", s.dim(fmt.Sprintf("… %d more lines", total-most)))
 			break
 		}
-		text := []rune(strings.ReplaceAll(line, "\t", "  "))
+		text := []rune(strings.ReplaceAll(plain.Text(line), "\t", "  "))
 		if s.on && len(text) > widest {
 			text = append(text[:widest-1], '…')
 		}
