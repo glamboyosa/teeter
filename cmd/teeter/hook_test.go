@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -189,5 +191,70 @@ func TestHookGoesOnUntilItGetsNoFurther(t *testing.T) {
 	}
 	if reply := stop(t, repo.Dir, false); len(reply) != 0 {
 		t.Errorf("got %v", reply)
+	}
+}
+
+func TestLongReportsAreFolded(t *testing.T) {
+	report := check.Report{}
+	for range 7 {
+		report.Pieces = append(report.Pieces, check.Piece{File: "a.go", Verdict: check.Loose})
+	}
+	var out bytes.Buffer
+	printMarkdown(&out, "", report)
+	before, folded, isFolded := strings.Cut(out.String(), "<details><summary>2 more</summary>")
+	if !isFolded || strings.Count(before, "a.go") != 5 || strings.Count(folded, "a.go") != 2 || !strings.Contains(folded, "</details>") {
+		t.Errorf("got %s", out.String())
+	}
+}
+
+// say runs a command the way a person does, and returns what it prints.
+func say(t *testing.T, input string, args ...string) string {
+	t.Helper()
+	in, out := filepath.Join(t.TempDir(), "in"), filepath.Join(t.TempDir(), "out")
+	if err := os.WriteFile(in, []byte(input), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	from, err := os.Open(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer from.Close()
+	to, err := os.Create(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer to.Close()
+	stdin, stdout := os.Stdin, os.Stdout
+	os.Stdin, os.Stdout = from, to
+	defer func() { os.Stdin, os.Stdout = stdin, stdout }()
+	if err := run(context.Background(), args); err != nil {
+		t.Fatal(err)
+	}
+	said, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(said)
+}
+
+func TestCommands(t *testing.T) {
+	t.Setenv("TEETER_HOME", t.TempDir())
+	repo := testrepo.New(t, map[string]string{"package.json": `{"scripts":{"test":"true"}}`, "a.sh": "a=1\n"})
+	t.Chdir(repo.Dir)
+	repo.Write(map[string]string{"a.sh": "a=2\n"})
+
+	if said := say(t, "", "--markdown"); !strings.Contains(said, "no test protects 1 of 1 pieces") {
+		t.Errorf("--markdown said %q", said)
+	}
+	if said := say(t, `{"cwd":"`+repo.Dir+`"}`, "hook"); !strings.Contains(said, "a.sh:1") {
+		t.Errorf("hook said %q", said)
+	}
+	say(t, "", "watch", "claude")
+	if !strings.Contains(repo.Read(".claude/settings.json"), "teeter hook") {
+		t.Error("watch added no hook")
+	}
+	say(t, "", "unwatch", "claude")
+	if strings.Contains(repo.Read(".claude/settings.json"), "teeter hook") {
+		t.Error("unwatch left the hook")
 	}
 }

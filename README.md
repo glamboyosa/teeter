@@ -6,6 +6,8 @@ Coverage says a test ran a line. Teeter says a test would fail without it. On [o
 
 Eleven of the 15 change what the program does, and four are text on the screen. One is the check for an empty folder: without it, pressing the right arrow there crashes Docket, and every test still passes.
 
+On well-tested code it can find nothing at all. That was so for four [Cobra](https://github.com/spf13/cobra) commits (`ad460ea`, `746ef07`, `6dec1ae`, `1995054`) and four [Commander.js](https://github.com/tj/commander.js) commits (`1536d5b`, `46c6f6b`, `130cf3a`, `a9f06dd`).
+
 It is a Go command line tool with a local web app and an MCP server, so you and your coding agent see the same result.
 
 ![A change shown as a tower of blocks. Orange blocks are pieces no test holds.](docs/tower.png)

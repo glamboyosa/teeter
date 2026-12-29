@@ -583,8 +583,7 @@ func (c *checker) without(piece Piece) *string {
 	if piece.Whole {
 		return nil
 	}
-	lines := replace(splitLines(c.files[piece.File].NewText), piece.Line-1, len(piece.Added), piece.Removed)
-	text := join(lines)
+	text := join(replace(splitLines(c.files[piece.File].NewText), piece.Line-1, len(piece.Added), piece.Removed))
 	return &text
 }
 

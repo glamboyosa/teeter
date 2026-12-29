@@ -103,6 +103,13 @@ describe('the tower', () => {
     const held = piece({ verdict: 'held' })
     expect(lookOf(held, decided(held, 'test'))).toBe('held')
   })
+
+  it.each(['untried', 'unclear'] as const)(
+    'shows an %s piece as one without an answer',
+    (verdict) => {
+      expect(lookOf(piece({ verdict }), {})).toBe('waiting')
+    },
+  )
 })
 
 describe('promptFor', () => {

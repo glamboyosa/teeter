@@ -198,7 +198,7 @@ func (s Suite) Run(ctx context.Context, root string, limit time.Duration) (Resul
 	}
 	cmd := exec.CommandContext(runCtx, "sh", "-c", command)
 	cmd.Dir = filepath.Join(root, s.Dir)
-	cmd.Env = append(cleanEnv(), "CI=1", "NO_COLOR=1", "FORCE_COLOR=0", "PYTHONDONTWRITEBYTECODE=1")
+	cmd.Env = append(cleanEnv(), "CI=1", "PYTHONDONTWRITEBYTECODE=1")
 	cmd.Env = append(cmd.Env, s.Env...)
 	var output bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &output, &output

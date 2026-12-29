@@ -28,7 +28,8 @@ var backticks = regexp.MustCompile("`+")
 
 // printMarkdown writes a report for a pull request comment.
 func printMarkdown(out io.Writer, mark string, report check.Report) {
-	const most, longest, widest = 12, 30, 200
+	// GitHub refuses a comment of more than 65,536 characters.
+	const open, most, longest, widest = 5, 12, 30, 160
 	loose := report.Count(check.Loose)
 	fmt.Fprintln(out, mark)
 	defer listSkipped(out, report)
@@ -55,6 +56,9 @@ func printMarkdown(out io.Writer, mark string, report check.Report) {
 		if shown++; shown > most {
 			continue
 		}
+		if shown == open+1 {
+			fmt.Fprintf(out, "\n<details><summary>%d more</summary>\n", loose-open)
+		}
 		where := code(fmt.Sprintf("%s:%d", piece.File, piece.Line))
 		if base := os.Getenv("TEETER_LINK_BASE"); base != "" {
 			where = fmt.Sprintf("[%s](%s/%s#L%d)", where, base, escapePath(piece.File), piece.Line)
@@ -73,7 +77,10 @@ func printMarkdown(out io.Writer, mark string, report check.Report) {
 		fmt.Fprintf(out, "\n%s\n%sdiff\n%s\n%s\n", where, fence, text, fence)
 	}
 	if shown > most {
-		fmt.Fprintf(out, "\nAnd %d more.\n", shown-most)
+		fmt.Fprintf(out, "\nRun Teeter yourself to see the other %d.\n", shown-most)
+	}
+	if shown > open {
+		fmt.Fprintln(out, "\n</details>")
 	}
 	for _, group := range []struct {
 		verdict check.Verdict
